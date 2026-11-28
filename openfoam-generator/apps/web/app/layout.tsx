@@ -8,11 +8,11 @@ export const metadata: Metadata = {
     ? { google: process.env.NEXT_PUBLIC_GOOGLE_VERIFICATION }
     : undefined,
   title: {
-    default: "OpenFOAM Research Project Generator",
-    template: "%s | OpenFOAM Generator",
+    default: "OpenFOAM Research Masterclass — CFD · FSI · ML",
+    template: "%s | OpenFOAM Research Masterclass",
   },
   description:
-    "Build a reproducible, version-specific OpenFOAM simulation project. Configure physics, generate files, inspect validation checks, and run in your installed solver environment. CFD, FEA, FSI, and ML workflows.",
+    "A structured, reference-backed OpenFOAM course for Master's and PhD level: theory, eleven runnable projects with parametric case generation, an open-source toolchain, FSI and scientific ML — plus a free-form case generator.",
   keywords: [
     "OpenFOAM",
     "CFD",
@@ -33,8 +33,8 @@ export const metadata: Metadata = {
     "preCICE",
     "CalculiX",
   ],
-  authors: [{ name: "OpenFOAM Research Project Generator" }],
-  creator: "OpenFOAM Research Project Generator",
+  authors: [{ name: "OpenFOAM Research Masterclass" }],
+  creator: "OpenFOAM Research Masterclass",
   openGraph: {
     type: "website",
     locale: "en_US",
@@ -85,7 +85,19 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="min-h-screen bg-background antialiased">
+      <head>
+        {/* App Router loads these for every route; the rule targets the Pages Router
+            pattern of per-page <link> tags in pages/_document. */}
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;450;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+        />
+      </head>
+      <body className="min-h-screen bg-paper text-ink antialiased">
         {children}
       </body>
     </html>

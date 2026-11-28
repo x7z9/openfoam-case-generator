@@ -49,6 +49,39 @@ jobs:
       - name: Build
         run: npm run build --workspace "$WS"
 
+  probe:
+    name: Live attack probe
+    runs-on: ubuntu-latest
+    needs: verify
+    defaults:
+      run:
+        working-directory: openfoam-generator
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: openfoam-generator/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --fund=false
+
+      - name: Build
+        run: npm run build --workspace "$WS"
+
+      - name: Start server
+        run: |
+          npm run start --workspace "$WS" -- -p 3200 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:3200/ > /dev/null && break
+            sleep 2
+          done
+
+      - name: Attack probe (headers, traversal, methods, bodies, rate limit)
+        run: node apps/web/scripts/security-probe.mjs http://127.0.0.1:3200
+
   e2e:
     name: Playwright smoke
     runs-on: ubuntu-latest

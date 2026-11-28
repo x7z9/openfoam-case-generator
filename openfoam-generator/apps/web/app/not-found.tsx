@@ -14,7 +14,7 @@ export default function NotFound() {
           <Link href="/" className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500">
             Home
           </Link>
-          <Link href="/projects/new" className="rounded-md border border-border px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+          <Link href="/studio/new" className="rounded-md border border-border px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
             New project
           </Link>
           <Link href="/docs" className="rounded-md border border-border px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
