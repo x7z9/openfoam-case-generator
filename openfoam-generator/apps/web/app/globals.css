@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 46.9%;
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 221.2 83.2% 53.3%;
+  }
+
+  * {
+    border-color: hsl(var(--border));
+  }
+
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-family: Inter, system-ui, sans-serif;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  code, pre, .mono {
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+  }
+
+  .status-verified {
+    background-color: #f0fdf4;
+    color: #15803d;
+    border-color: #bbf7d0;
+  }
+  .status-documented {
+    background-color: #eff6ff;
+    color: #1d4ed8;
+    border-color: #bfdbfe;
+  }
+  .status-unsupported {
+    background-color: #fef2f2;
+    color: #b91c1c;
+    border-color: #fecaca;
+  }
+}
+
+@layer components {
+  .issue-fatal {
+    border-left: 4px solid #ef4444;
+    background-color: #fef2f2;
+  }
+  .issue-error {
+    border-left: 4px solid #f97316;
+    background-color: #fff7ed;
+  }
+  .issue-warning {
+    border-left: 4px solid #eab308;
+    background-color: #fefce8;
+  }
+  .issue-info {
+    border-left: 4px solid #3b82f6;
+    background-color: #eff6ff;
+  }
+}
