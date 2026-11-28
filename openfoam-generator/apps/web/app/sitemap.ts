@@ -1,4 +1,7 @@
 import type { MetadataRoute } from "next";
+
+// Required by `output: "export"` (GitHub Pages): metadata routes must be static.
+export const dynamic = "force-static";
 import { modules } from "@/data/modules";
 import { projects } from "@/projects";
 

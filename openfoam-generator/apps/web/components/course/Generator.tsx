@@ -106,23 +106,30 @@ const Out = ({ k, v, note, warn }: { k: string; v: string; note?: string; warn?:
  */
 class RejectedCase extends Error {}
 
+const STATIC_HOST = process.env.NEXT_PUBLIC_STATIC_EXPORT === "1";
+const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
 async function requestZip(spec: CaseSpec, build: ReturnType<typeof buildCase>): Promise<Blob> {
-  try {
-    const response = await fetch("/api/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(spec),
-      signal: AbortSignal.timeout(15000),
-    });
-    if (response.ok) return await response.blob();
-    const payload = (await response.json().catch(() => ({}))) as { error?: string };
-    if (response.status === 400 || response.status === 422) {
-      throw new RejectedCase(payload.error ?? "The server rejected this case.");
+  // A static deployment (GitHub Pages) has no route handlers: pack locally with the
+  // same writer instead of requesting an endpoint that cannot exist there.
+  if (!STATIC_HOST) {
+    try {
+      const response = await fetch(`${BASE_PATH}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(spec),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (response.ok) return await response.blob();
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (response.status === 400 || response.status === 422) {
+        throw new RejectedCase(payload.error ?? "The server rejected this case.");
+      }
+    } catch (error) {
+      // A real rejection must surface; anything else (offline, 5xx, timeout) falls
+      // back to packing in the browser with the same writer.
+      if (error instanceof RejectedCase) throw error;
     }
-  } catch (error) {
-    // A real rejection must surface; anything else (offline, 5xx, timeout) falls
-    // back to packing in the browser with the same writer.
-    if (error instanceof RejectedCase) throw error;
   }
   const { zipBytes, errors } = await buildZipWithSlug(build.slug, build.files);
   if (errors.length > 0) throw new Error(errors.join("; "));

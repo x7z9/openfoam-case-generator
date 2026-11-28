@@ -31,3 +31,6 @@ logs/
 # Editor
 .idea/
 *.swp
+
+# Static export artefacts
+.static-build/

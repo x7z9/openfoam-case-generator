@@ -2,6 +2,29 @@ import type { Metadata, Viewport } from "next";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
+/**
+ * GitHub Pages cannot send headers, so the static export carries the same policy in a
+ * <meta> tag (frame-ancestors and X-Frame-Options have no meta equivalent; Pages users
+ * who need clickjacking protection must front the site with a proxy or use a custom
+ * domain on a host that sets headers).
+ */
+const staticCsp = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
+const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "1";
+
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://openfoam-case-generator.vercel.app"),
   verification: process.env.NEXT_PUBLIC_GOOGLE_VERIFICATION
@@ -63,10 +86,10 @@ export const metadata: Metadata = {
     },
   },
   icons: {
-    icon: "/icons/icon-192.png",
-    apple: "/icons/apple-touch-icon.png",
+    icon: `${basePath}/icons/icon-192.png`,
+    apple: `${basePath}/icons/apple-touch-icon.png`,
   },
-  manifest: "/manifest.webmanifest",
+  manifest: `${basePath}/manifest.webmanifest`,
 };
 
 export const viewport: Viewport = {
@@ -86,6 +109,8 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        {isStaticExport && <meta httpEquiv="Content-Security-Policy" content={staticCsp} />}
+        {isStaticExport && <meta name="referrer" content="strict-origin-when-cross-origin" />}
         {/* App Router loads these for every route; the rule targets the Pages Router
             pattern of per-page <link> tags in pages/_document. */}
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}

@@ -2,23 +2,29 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <main className="min-h-screen bg-graphite-50 flex items-center justify-center p-6">
-      <div className="max-w-md w-full bg-white border border-border rounded-lg p-6 space-y-4 text-center">
-        <p className="text-xs font-mono uppercase tracking-wider text-gray-500">404</p>
-        <h1 className="text-xl font-semibold text-gray-900">Page not found</h1>
-        <p className="text-sm text-gray-600">
-          That route does not exist. Start from the generator, browse the template catalogue, or read the equation
-          documentation.
+    <main className="flex min-h-screen items-center justify-center bg-paper p-6">
+      <div className="w-full max-w-md space-y-4 rounded-2xl border border-line bg-white p-8 text-center">
+        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-faint">404</p>
+        <h1 className="font-serif text-[1.6rem] leading-tight text-ink">This page does not exist</h1>
+        <p className="text-[14px] leading-relaxed text-mute">
+          The route was moved or never existed. Start from the course overview, generate a case, or open the
+          curriculum.
         </p>
-        <div className="flex flex-wrap justify-center gap-3">
-          <Link href="/" className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500">
-            Home
+        <div className="flex flex-wrap justify-center gap-2.5">
+          <Link href="/" className="rounded-full bg-ink px-5 py-2 text-[13px] font-medium text-white transition hover:bg-accent">
+            Course overview
           </Link>
-          <Link href="/studio/new" className="rounded-md border border-border px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-            New project
+          <Link
+            href="/generator"
+            className="rounded-full border border-line px-5 py-2 text-[13px] font-medium text-ink transition hover:border-ink"
+          >
+            Case generator
           </Link>
-          <Link href="/docs" className="rounded-md border border-border px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-            Docs
+          <Link
+            href="/curriculum"
+            className="rounded-full border border-line px-5 py-2 text-[13px] font-medium text-ink transition hover:border-ink"
+          >
+            Curriculum
           </Link>
         </div>
       </div>

@@ -123,6 +123,7 @@ async function buildZip(pr: Project, files: CaseFile[], params: P) {
 }
 
 export function ProjectPage({ id, tab = "overview" }: { id: string; tab?: string }) {
+  const [active, setActive] = useState(tab);
   const pr = projectById(id);
   const [params, setParams] = useLocalState<P>(`params:${id}`, pr ? defaultParams(pr) : {});
   const [sel, setSel] = useState("");
@@ -164,14 +165,21 @@ export function ProjectPage({ id, tab = "overview" }: { id: string; tab?: string
 
       <div className="scroll-thin -mx-1 mb-10 flex gap-1 overflow-x-auto border-b border-line px-1">
         {TABS.map(([k, l]) => (
-          <Link key={k} href={`/projects/${id}/${k}`} className={cx("whitespace-nowrap border-b-2 px-4 py-3 text-[14px] transition", tab === k ? "border-accent text-ink" : "border-transparent text-mute hover:text-ink")}>
+          <button
+            key={k}
+            type="button"
+            onClick={() => setActive(k)}
+            aria-selected={active === k}
+            role="tab"
+            className={cx("whitespace-nowrap border-b-2 px-4 py-3 text-[14px] transition", active === k ? "border-accent text-ink" : "border-transparent text-mute hover:text-ink")}
+          >
             {l}
             {k === "configure" && warns > 0 && <span className="ml-1.5 rounded-full bg-warm-soft px-1.5 text-[10px] text-warm">{warns}</span>}
-          </Link>
+          </button>
         ))}
       </div>
 
-      {tab === "overview" && (
+      {active === "overview" && (
         <div>
           <div className="mb-10 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
             {[
@@ -239,7 +247,7 @@ export function ProjectPage({ id, tab = "overview" }: { id: string; tab?: string
         </div>
       )}
 
-      {tab === "geometry" && (
+      {active === "geometry" && (
         <div className="grid gap-10 lg:grid-cols-[1.15fr_1fr]">
           <div>
             <Schematic id={pr.id} p={params} />
@@ -263,7 +271,7 @@ export function ProjectPage({ id, tab = "overview" }: { id: string; tab?: string
                 <ul className="space-y-1.5 font-mono text-[12.5px] text-mute">
                   {files.filter((f) => /triSurface|geometry\//.test(f.path) || /blockMeshDict$/.test(f.path)).map((f) => (
                     <li key={f.path}>
-                      <button onClick={() => { setSel(f.path); window.location.hash = `#/projects/${id}/files`; }} className="text-accent hover:underline">
+                      <button onClick={() => { setSel(f.path); setActive("files"); }} className="text-accent hover:underline">
                         {f.path}
                       </button>
                     </li>
@@ -289,7 +297,7 @@ export function ProjectPage({ id, tab = "overview" }: { id: string; tab?: string
         </div>
       )}
 
-      {tab === "configure" && (
+      {active === "configure" && (
         <div className="grid gap-10 lg:grid-cols-[1.1fr_1fr]">
           <div>
             <div className="mb-6 flex items-center justify-between">
@@ -336,16 +344,20 @@ export function ProjectPage({ id, tab = "overview" }: { id: string; tab?: string
                   </div>
                 ))}
               </Card>
-              <Link href={`/projects/${id}/files`} className="mt-5 inline-block rounded-full bg-ink px-6 py-2.5 text-[13.5px] font-medium text-white transition hover:bg-accent">
+              <button
+                type="button"
+                onClick={() => setActive("files")}
+                className="mt-5 inline-block rounded-full bg-ink px-6 py-2.5 text-[13.5px] font-medium text-white transition hover:bg-accent"
+              >
                 Generate case files →
-              </Link>
+              </button>
               {err && <div className="mt-4 text-[13px] text-warm">Generation error: {err}</div>}
             </div>
           </div>
         </div>
       )}
 
-      {tab === "files" && (
+      {active === "files" && (
         <div>
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <div className="text-[13.5px] text-mute">
@@ -390,7 +402,7 @@ export function ProjectPage({ id, tab = "overview" }: { id: string; tab?: string
         </div>
       )}
 
-      {tab === "run" && (
+      {active === "run" && (
         <div className="max-w-3xl">
           <Callout>
             Prerequisites: OpenFOAM-ESI v2312 installed and sourced (<code className="inline">source …/etc/bashrc</code>), Python 3 with numpy/matplotlib (and scipy/pandas/scikit-learn/torch for P11). Tick the steps as you go — progress is stored in your browser.
@@ -415,7 +427,7 @@ export function ProjectPage({ id, tab = "overview" }: { id: string; tab?: string
         </div>
       )}
 
-      {tab === "post" && (
+      {active === "post" && (
         <div className="max-w-3xl">
           <ol className="space-y-6">
             {pr.post.map((s, i) => (
