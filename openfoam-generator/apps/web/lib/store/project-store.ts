@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { ProjectSpec, ValidationState, ProjectFamily } from "@/lib/domain/types";
 import { INDEXEDDB_NAME } from "@/lib/domain/constants";
+import { parseProjectSpecJSON } from "@/lib/domain/project-schema";
 
 function generateId(): string {
   return `proj_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -104,7 +105,7 @@ export interface ProjectStore {
   setSoftwareProfile: (id: string, profileId: string) => void;
 
   exportProjectJSON: (id: string) => string;
-  importProjectJSON: (json: string) => string | null;
+  importProjectJSON: (json: string) => { ok: true; id: string } | { ok: false; error: string };
 
   wizardSteps: Record<string, number>;
   setWizardStep: (projectId: string, step: number) => void;
@@ -399,8 +400,9 @@ export const useProjectStore = create<ProjectStore>()(
 
       importProjectJSON: (json) => {
         try {
-          const spec = JSON.parse(json) as ProjectSpec;
-          if (!spec.identity?.id || !spec.family) return null;
+          const parsed = parseProjectSpecJSON(json);
+          if (!parsed.ok) return { ok: false, error: parsed.error };
+          const spec = parsed.spec;
           const newId = generateId();
           spec.identity.id = newId;
           spec.identity.caseId = generateCaseId();
@@ -419,9 +421,9 @@ export const useProjectStore = create<ProjectStore>()(
             activeProjectId: newId,
             wizardSteps: { ...state.wizardSteps, [newId]: 1 },
           }));
-          return newId;
+          return { ok: true, id: newId };
         } catch {
-          return null;
+          return { ok: false, error: "Could not import this project file" };
         }
       },
 
