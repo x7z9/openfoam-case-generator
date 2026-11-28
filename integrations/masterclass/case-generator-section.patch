@@ -1,0 +1,2392 @@
+From b6b2dd52f0dab116464229c8bb9fa1d74fc5a585 Mon Sep 17 00:00:00 2001
+From: x7z9 <66931313+x7z9@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 11:59:49 +0000
+Subject: [PATCH] feat(generator): add the case generator as a section
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Ports the standalone OpenFOAM case generator (github.com/x7z9/openfoam-case-generator)
+into the Masterclass as its own section, in this site's UI language.
+
+- src/lib/casegen.ts: spec → validation A–F → case files → ZIP, no React. Reuses
+  src/lib/foam.ts helpers so output matches the eleven project generators.
+  * two profiles: OpenFOAM-ESI v2312 (icoFoam, transportProperties + turbulenceProperties,
+    functions in controlDict) and Foundation v14 (foamRun, physicalProperties +
+    momentumTransport, system/functions)
+  * four canonical geometries: cavity, planar channel, backward-facing step, cylinder
+    box — mesh, patches and field BCs generated together so names cannot drift
+  * blocking vs warning severities; export disabled while any fatal remains
+  * optional residual/probe function objects, Python post-processing, decomposePar +
+    MPI Allrun; README, PARAMETERS.csv, VALIDATION_REPORT.md, CASE_MANIFEST.json,
+    CHECKSUMS.sha256 (sha256sum -c verifies)
+  * case names sanitized before they reach Markdown, bash or JSON; setup-script
+    heredoc marker chosen so file content can never close it early
+- src/pages/Generator.tsx: panel in the site's style (profile, geometry, parameters,
+  output options), derived Re/Co/Pe/cells/steps, A–F check list, file browser with
+  CodeBlock preview, ZIP and setup-script exports
+- src/lib/casegen.test.ts: 26 vitest cases — blocking rules, derived quantities,
+  mesh↔field patch coverage for 4 geometries × 2 profiles, brace/JSON/finiteness of
+  every emitted file, sanitizer, ZIP layout and checksum manifest
+- wiring: #/generator route, nav item 07 (References → 08), hero CTA on the overview
+- README: sections, generator scope, dev commands incl. test/typecheck, layout, accuracy
+- tooling: vitest dev dependency, test/typecheck scripts, .gitignore
+
+Verified: npm test 26/26, tsc --noEmit clean, vite build OK (single file 2.38 MB),
+SSR render of the new page succeeds, and a generated ZIP unpacks with sha256sum -c
+passing and every CASE_MANIFEST.json entry present.
+---
+ .gitignore                |   9 +
+ README.md                 |  82 +++-
+ package-lock.json         | 442 ++++++++++++++++-
+ package.json              |   7 +-
+ src/App.tsx               |   4 +
+ src/components/Layout.tsx |   3 +-
+ src/lib/casegen.test.ts   | 249 ++++++++++
+ src/lib/casegen.ts        | 966 ++++++++++++++++++++++++++++++++++++++
+ src/pages/Generator.tsx   | 352 ++++++++++++++
+ src/pages/Home.tsx        |   5 +-
+ 10 files changed, 2113 insertions(+), 6 deletions(-)
+ create mode 100644 .gitignore
+ create mode 100644 src/lib/casegen.test.ts
+ create mode 100644 src/lib/casegen.ts
+ create mode 100644 src/pages/Generator.tsx
+
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..1b12bdc
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,9 @@
++node_modules/
++dist/
++.vite/
++*.local
++*.tsbuildinfo
++.DS_Store
++Thumbs.db
++.env
++.env.*
+diff --git a/README.md b/README.md
+index 8d1c8b6..a2a2383 100644
+--- a/README.md
++++ b/README.md
+@@ -1 +1,81 @@
+- 
++# OpenFOAM Research Masterclass
++
++A calm, rigorous, single-page course and toolkit for CFD, FSI and scientific machine learning with OpenFOAM — from finite-volume foundations to neural operators. Everything runs in the browser: no backend, no accounts, no telemetry.
++
++**Live:** https://x7z9.github.io/OpenFOAM-Research-Masterclass/ (or any static host — the build is one self-contained `index.html`)
++
++## What is inside
++
++| Section | Route | Contents |
++| --- | --- | --- |
++| Overview | `#/` | Course framing, statistics, learning path, run-readiness notes |
++| Curriculum | `#/curriculum` | Structured modules with derivations, OpenFOAM excerpts, exercises and primary references |
++| Project lab | `#/projects` | Eleven run-ready projects; each generates a complete case with editable parameters, file preview and ZIP download |
++| Open-source toolchain | `#/tools` | The tools the workflow depends on, with version guidance |
++| Equation handbook | `#/handbook` | The equations behind every module, rendered with KaTeX from source |
++| Calculators | `#/calculators` | Reynolds/Mach, y⁺ sizing, turbulence inlet values, Courant time step, GCI, Rayleigh number |
++| Case generator | `#/generator` | Free-form builder: pick a distribution profile and one of four canonical geometries, run static checks A–F, inspect every dictionary, download a checksummed ZIP or a setup script |
++| References | `#/references` | Verified bibliography with DOIs |
++
++### The case generator
++
++The only section that is not tied to a curated project: it is the standalone
++[openfoam-case-generator](https://github.com/x7z9/openfoam-case-generator) pipeline rebuilt in this course's stack.
++
++- **Profiles:** OpenFOAM-ESI v2312 (`icoFoam`, `transportProperties` + `turbulenceProperties`, function objects inside `controlDict`) and OpenFOAM Foundation v14 (`foamRun`, `physicalProperties` + `momentumTransport`, `system/functions`).
++- **Geometries:** lid-driven cavity, planar channel, backward-facing step, cylinder-wake box — mesh, patches and boundary conditions are generated together, so patch names can never drift from the fields.
++- **Checks:** stages A–F (inputs, transport properties, derived regime, profile/geometry capability, cross-file consistency, numerical readiness). Blocking findings disable the export; warnings do not.
++- **Output:** `system/blockMeshDict`, `controlDict`, `fvSchemes`, `fvSolution`, `0/U`, `0/p`, profile-specific constant files, `Allrun`/`Allclean`, optional `decomposeParDict` for MPI, optional Python post-processing, `README.md`, `PARAMETERS.csv`, `VALIDATION_REPORT.md`, `CASE_MANIFEST.json` and a `CHECKSUMS.sha256` manifest (`sha256sum -c` verifies).
++
++`src/lib/casegen.test.ts` covers the parts that can be checked without a solver: every blocking rule, the derived quantities, patch coverage between mesh and fields for all four geometries in both profiles, brace balance and JSON validity of every emitted file, the slug/name sanitizer, and the ZIP layout and checksum manifest.
++
++Static checks are self-consistency checks. They never replace `checkMesh`, residual monitoring or a benchmark comparison.
++
++## Development
++
++```bash
++npm ci
++npm run dev       # http://localhost:5173
++npm run build     # → dist/index.html (single file, no external assets)
++npm run preview   # serve the production build
++npm test          # vitest: case-generator spec → files → ZIP
++npm run typecheck # tsc --noEmit
++```
++
++Stack: React 19, TypeScript (strict), Vite 7, Tailwind CSS 4 (`@theme` tokens in `src/index.css`), KaTeX, JSZip. `vite-plugin-singlefile` inlines JS, CSS and fonts so the course can be hosted as one file.
++
++### Layout
++
++```
++src/
++├── App.tsx              # hash router: overview · curriculum · projects · tools · handbook · calculators · generator · references
++├── components/
++│   ├── Layout.tsx       # sidebar, mobile bar, footer, target-version note
++│   ├── ui.tsx           # PageHead, Card, Pill, CodeBlock, Eq/Tex, Callout, RefList …
++│   └── Schematic.tsx    # inline geometry sketches
++├── data/                # modules, tools, references
++├── lib/
++│   ├── foam.ts          # OpenFOAM dictionary helpers (headers, fields, controlDict, fvSchemes …)
++│   ├── casegen.ts       # case generator: validation A–F, four geometries, two profiles, ZIP + checksums
++│   ├── hooks.ts         # hash routing, localStorage state, download helper
++│   └── types.ts
++├── pages/               # one file per section
++└── projects/            # p01 … p11 curated generators
++```
++
++Two conventions worth knowing before editing:
++
++1. **Dictionaries are written with `src/lib/foam.ts`**, never by string concatenation of user input. Every value that reaches a `.md`, `.sh` or `.json` artifact is sanitized first (`casegen.ts` → `sanitize`).
++2. **New interactive tool?** Follow `src/pages/Calculators.tsx` for small formula panels and `src/pages/Generator.tsx` for anything that emits files: inputs on the left, derived quantities and checks on the right, preview plus export at the bottom.
++
++## Accuracy and scope
++
++- Target version is OpenFOAM-ESI **v2312**; the Foundation v14 layout is generated as an alternative profile.
++- Core dictionaries were cross-checked against the official v2312 tutorials; mesh topologies are machine-checked (hex handedness, shared faces, patch coverage).
++- No solver runs in the browser. Convergence, mesh quality and physical validity are execution-time checks: run `./Allrun` and read `log.checkMesh` first.
++
++OpenFOAM® is a registered trademark of OpenCFD Ltd (ESI Group). This course is an independent educational resource, not affiliated with or endorsed by OpenCFD or the OpenFOAM Foundation.
++
++## License
++
++MIT — see [LICENSE](LICENSE).
+diff --git a/package-lock.json b/package-lock.json
+index d89a753..7390141 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -25,7 +25,8 @@
+         "tailwindcss": "4.1.17",
+         "typescript": "5.9.3",
+         "vite": "7.3.7",
+-        "vite-plugin-singlefile": "2.3.0"
++        "vite-plugin-singlefile": "2.3.0",
++        "vitest": "^3.2.7"
+       }
+     },
+     "node_modules/@babel/code-frame": {
+@@ -1490,6 +1491,24 @@
+         "@babel/types": "^7.28.2"
+       }
+     },
++    "node_modules/@types/chai": {
++      "version": "5.2.3",
++      "resolved": "https://registry.npmjs.org/@types/chai/-/chai-5.2.3.tgz",
++      "integrity": "sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@types/deep-eql": "*",
++        "assertion-error": "^2.0.1"
++      }
++    },
++    "node_modules/@types/deep-eql": {
++      "version": "4.0.2",
++      "resolved": "https://registry.npmjs.org/@types/deep-eql/-/deep-eql-4.0.2.tgz",
++      "integrity": "sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==",
++      "dev": true,
++      "license": "MIT"
++    },
+     "node_modules/@types/estree": {
+       "version": "1.0.11",
+       "resolved": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
+@@ -1554,6 +1573,131 @@
+         "vite": "^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0"
+       }
+     },
++    "node_modules/@vitest/expect": {
++      "version": "3.2.7",
++      "resolved": "https://registry.npmjs.org/@vitest/expect/-/expect-3.2.7.tgz",
++      "integrity": "sha512-E8eBXaKibuvH2pSZErOjdVb5vF4PbKYcrnluBTYxEk1l/VhhwZg1kZQsdtjq+CsF5CFydf2Rdkz7jDHKSisi3w==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@types/chai": "^5.2.2",
++        "@vitest/spy": "3.2.7",
++        "@vitest/utils": "3.2.7",
++        "chai": "^5.2.0",
++        "tinyrainbow": "^2.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      }
++    },
++    "node_modules/@vitest/mocker": {
++      "version": "3.2.7",
++      "resolved": "https://registry.npmjs.org/@vitest/mocker/-/mocker-3.2.7.tgz",
++      "integrity": "sha512-Trr0hYO9CM3Wj6ksWHRhK9IZpIY6wTMO5u/MqXurMxT57sWBaOPEtP3Oq60ihZuh5JsiagKfz95OcxdEP6dBrA==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@vitest/spy": "3.2.7",
++        "estree-walker": "^3.0.3",
++        "magic-string": "^0.30.17"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      },
++      "peerDependencies": {
++        "msw": "^2.4.9",
++        "vite": "^5.0.0 || ^6.0.0 || ^7.0.0-0"
++      },
++      "peerDependenciesMeta": {
++        "msw": {
++          "optional": true
++        },
++        "vite": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/@vitest/pretty-format": {
++      "version": "3.2.7",
++      "resolved": "https://registry.npmjs.org/@vitest/pretty-format/-/pretty-format-3.2.7.tgz",
++      "integrity": "sha512-KUHlwqVu0sRlhCdyPdQ/wBoTfRahjUky1MubOmYw9fWfIZy1gNoHpuaaQBPAaMaVYdQYHJLurzj8ECCj5OwTqA==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "tinyrainbow": "^2.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      }
++    },
++    "node_modules/@vitest/runner": {
++      "version": "3.2.7",
++      "resolved": "https://registry.npmjs.org/@vitest/runner/-/runner-3.2.7.tgz",
++      "integrity": "sha512-sB9y4ovltoQP+WaUPwmSxO9WIg9Ig694Di5PalVPsYHklAdE027mehpWF2SQSVq+k6sFgaivbTjTJwZLSHbedA==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@vitest/utils": "3.2.7",
++        "pathe": "^2.0.3",
++        "strip-literal": "^3.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      }
++    },
++    "node_modules/@vitest/snapshot": {
++      "version": "3.2.7",
++      "resolved": "https://registry.npmjs.org/@vitest/snapshot/-/snapshot-3.2.7.tgz",
++      "integrity": "sha512-7C+MwShwtBSI5Buwoyg3s/iY1eHL9PKAf+O1wVh/TdnjXUtkoL/9YQtre90i4MtNXM6edP1wJ2zOBpfCyhIS7g==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@vitest/pretty-format": "3.2.7",
++        "magic-string": "^0.30.17",
++        "pathe": "^2.0.3"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      }
++    },
++    "node_modules/@vitest/spy": {
++      "version": "3.2.7",
++      "resolved": "https://registry.npmjs.org/@vitest/spy/-/spy-3.2.7.tgz",
++      "integrity": "sha512-Q2eQGI6d2L/hBtZ0qNuKcAGid68XK6cv1xsoaIma6PaJhHPoqcEJhYpXZ/5myCMqkNgtP6UKuBhbc0nHKnrkuQ==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "tinyspy": "^4.0.3"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      }
++    },
++    "node_modules/@vitest/utils": {
++      "version": "3.2.7",
++      "resolved": "https://registry.npmjs.org/@vitest/utils/-/utils-3.2.7.tgz",
++      "integrity": "sha512-x6BDOd7dyo3PFLY3I9/HJ25X/6OurhGXk2/B9gOZNPF7XDVjeBK4k01lQE5uvDpbuheErh91qYuE1E2OEjK3Rw==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@vitest/pretty-format": "3.2.7",
++        "loupe": "^3.1.4",
++        "tinyrainbow": "^2.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      }
++    },
++    "node_modules/assertion-error": {
++      "version": "2.0.1",
++      "resolved": "https://registry.npmjs.org/assertion-error/-/assertion-error-2.0.1.tgz",
++      "integrity": "sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=12"
++      }
++    },
+     "node_modules/baseline-browser-mapping": {
+       "version": "2.11.40",
+       "resolved": "https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.11.40.tgz",
+@@ -1614,6 +1758,16 @@
+         "node": "^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7"
+       }
+     },
++    "node_modules/cac": {
++      "version": "6.7.14",
++      "resolved": "https://registry.npmjs.org/cac/-/cac-6.7.14.tgz",
++      "integrity": "sha512-b6Ilus+c3RrdDk+JhLKUAQfzzgLEPy6wcXqS7f/xe1EETvsDP6GORG7SFuOs6cID5YkqchW/LXZbX5bc8j7ZcQ==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=8"
++      }
++    },
+     "node_modules/caniuse-lite": {
+       "version": "1.0.30001828",
+       "resolved": "https://registry.npmjs.org/caniuse-lite/-/caniuse-lite-1.0.30001828.tgz",
+@@ -1635,6 +1789,33 @@
+       ],
+       "license": "CC-BY-4.0"
+     },
++    "node_modules/chai": {
++      "version": "5.3.3",
++      "resolved": "https://registry.npmjs.org/chai/-/chai-5.3.3.tgz",
++      "integrity": "sha512-4zNhdJD/iOjSH0A05ea+Ke6MU5mmpQcbQsSOkgdaUMJ9zTlDTD/GYlwohmIE2u0gaxHYiVHEn1Fw9mZ/ktJWgw==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "assertion-error": "^2.0.1",
++        "check-error": "^2.1.1",
++        "deep-eql": "^5.0.1",
++        "loupe": "^3.1.0",
++        "pathval": "^2.0.0"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/check-error": {
++      "version": "2.1.3",
++      "resolved": "https://registry.npmjs.org/check-error/-/check-error-2.1.3.tgz",
++      "integrity": "sha512-PAJdDJusoxnwm1VwW07VWwUN1sl7smmC3OKggvndJFadxxDRyFJBX/ggnu/KE4kQAB7a3Dp8f/YXC1FlUprWmA==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">= 16"
++      }
++    },
+     "node_modules/clsx": {
+       "version": "2.1.1",
+       "resolved": "https://registry.npmjs.org/clsx/-/clsx-2.1.1.tgz",
+@@ -1691,6 +1872,16 @@
+         }
+       }
+     },
++    "node_modules/deep-eql": {
++      "version": "5.0.2",
++      "resolved": "https://registry.npmjs.org/deep-eql/-/deep-eql-5.0.2.tgz",
++      "integrity": "sha512-h5k/5U50IJJFpzfL6nO9jaaumfjO/f2NjK/oYB2Djzm4p9L+3T9qWpZqZ2hAbLPuuYq9wrU08WQyBTL5GbPk5Q==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=6"
++      }
++    },
+     "node_modules/detect-libc": {
+       "version": "2.1.2",
+       "resolved": "https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz",
+@@ -1722,6 +1913,13 @@
+         "node": ">=10.13.0"
+       }
+     },
++    "node_modules/es-module-lexer": {
++      "version": "1.7.0",
++      "resolved": "https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-1.7.0.tgz",
++      "integrity": "sha512-jEQoCwk8hyb2AZziIOLhDqpm5+2ww5uIE6lkO/6jcOCusfk6LhMHpXXfBLXTZ7Ydyt0j4VoUQv6uGNYbdW+kBA==",
++      "dev": true,
++      "license": "MIT"
++    },
+     "node_modules/esbuild": {
+       "version": "0.28.2",
+       "resolved": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz",
+@@ -1774,6 +1972,26 @@
+         "node": ">=6"
+       }
+     },
++    "node_modules/estree-walker": {
++      "version": "3.0.3",
++      "resolved": "https://registry.npmjs.org/estree-walker/-/estree-walker-3.0.3.tgz",
++      "integrity": "sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@types/estree": "^1.0.0"
++      }
++    },
++    "node_modules/expect-type": {
++      "version": "1.4.0",
++      "resolved": "https://registry.npmjs.org/expect-type/-/expect-type-1.4.0.tgz",
++      "integrity": "sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==",
++      "dev": true,
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=12.0.0"
++      }
++    },
+     "node_modules/fdir": {
+       "version": "6.5.0",
+       "resolved": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
+@@ -2206,6 +2424,13 @@
+         "url": "https://opencollective.com/parcel"
+       }
+     },
++    "node_modules/loupe": {
++      "version": "3.2.1",
++      "resolved": "https://registry.npmjs.org/loupe/-/loupe-3.2.1.tgz",
++      "integrity": "sha512-CdzqowRJCeLU72bHvWqwRBBlLcMEtIvGrlvef74kMnV2AolS9Y8xUv1I0U/MNAWMhBlKIoyuEgoJ0t/bbwHbLQ==",
++      "dev": true,
++      "license": "MIT"
++    },
+     "node_modules/lru-cache": {
+       "version": "5.1.1",
+       "resolved": "https://registry.npmjs.org/lru-cache/-/lru-cache-5.1.1.tgz",
+@@ -2295,6 +2520,23 @@
+       "integrity": "sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==",
+       "license": "(MIT AND Zlib)"
+     },
++    "node_modules/pathe": {
++      "version": "2.0.3",
++      "resolved": "https://registry.npmjs.org/pathe/-/pathe-2.0.3.tgz",
++      "integrity": "sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/pathval": {
++      "version": "2.0.1",
++      "resolved": "https://registry.npmjs.org/pathval/-/pathval-2.0.1.tgz",
++      "integrity": "sha512-//nshmD55c46FuFw26xV/xFAaB5HF9Xdap7HJBBnrKdAd6/GxDBaNA1870O79+9ueg61cZLSVc+OaFlfmObYVQ==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">= 14.16"
++      }
++    },
+     "node_modules/picocolors": {
+       "version": "1.1.1",
+       "resolved": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz",
+@@ -2470,6 +2712,13 @@
+       "integrity": "sha512-MATJdZp8sLqDl/68LfQmbP8zKPLQNV6BIZoIgrscFDQ+RsvK/BxeDQOgyxKKoh0y/8h3BqVFnCqQ/gd+reiIXA==",
+       "license": "MIT"
+     },
++    "node_modules/siginfo": {
++      "version": "2.0.0",
++      "resolved": "https://registry.npmjs.org/siginfo/-/siginfo-2.0.0.tgz",
++      "integrity": "sha512-ybx0WO1/8bSBLEWXZvEd7gMW3Sn3JFlW3TvX1nREbDLRNQNaeNN8WK0meBwPdAaOI7TtRRRJn/Es1zhrrCHu7g==",
++      "dev": true,
++      "license": "ISC"
++    },
+     "node_modules/source-map-js": {
+       "version": "1.2.4",
+       "resolved": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.4.tgz",
+@@ -2480,6 +2729,20 @@
+         "node": ">=6.0.0"
+       }
+     },
++    "node_modules/stackback": {
++      "version": "0.0.2",
++      "resolved": "https://registry.npmjs.org/stackback/-/stackback-0.0.2.tgz",
++      "integrity": "sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/std-env": {
++      "version": "3.10.0",
++      "resolved": "https://registry.npmjs.org/std-env/-/std-env-3.10.0.tgz",
++      "integrity": "sha512-5GS12FdOZNliM5mAOxFRg7Ir0pWz8MdpYm6AY6VPkGpbA7ZzmbzNcBJQ0GPvvyWgcY7QAhCgf9Uy89I03faLkg==",
++      "dev": true,
++      "license": "MIT"
++    },
+     "node_modules/string_decoder": {
+       "version": "1.1.1",
+       "resolved": "https://registry.npmjs.org/string_decoder/-/string_decoder-1.1.1.tgz",
+@@ -2489,6 +2752,26 @@
+         "safe-buffer": "~5.1.0"
+       }
+     },
++    "node_modules/strip-literal": {
++      "version": "3.1.0",
++      "resolved": "https://registry.npmjs.org/strip-literal/-/strip-literal-3.1.0.tgz",
++      "integrity": "sha512-8r3mkIM/2+PpjHoOtiAW8Rg3jJLHaV7xPwG+YRGrv6FP0wwk/toTpATxWYOW0BKdWwl82VT2tFYi5DlROa0Mxg==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "js-tokens": "^9.0.1"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/antfu"
++      }
++    },
++    "node_modules/strip-literal/node_modules/js-tokens": {
++      "version": "9.0.1",
++      "resolved": "https://registry.npmjs.org/js-tokens/-/js-tokens-9.0.1.tgz",
++      "integrity": "sha512-mxa9E9ITFOt0ban3j6L5MpjwegGz6lBQmM1IJkWeBZGcMxto50+eWdjC/52xDbS2vy0k7vIMK0Fe2wfL9OQSpQ==",
++      "dev": true,
++      "license": "MIT"
++    },
+     "node_modules/tailwind-merge": {
+       "version": "3.4.0",
+       "resolved": "https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.4.0.tgz",
+@@ -2520,6 +2803,20 @@
+         "url": "https://opencollective.com/webpack"
+       }
+     },
++    "node_modules/tinybench": {
++      "version": "2.9.0",
++      "resolved": "https://registry.npmjs.org/tinybench/-/tinybench-2.9.0.tgz",
++      "integrity": "sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/tinyexec": {
++      "version": "0.3.2",
++      "resolved": "https://registry.npmjs.org/tinyexec/-/tinyexec-0.3.2.tgz",
++      "integrity": "sha512-KQQR9yN7R5+OSwaK0XQoj22pwHoTlgYqmUscPYoknOoWCWfj/5/ABTMRi69FrKU5ffPVh5QcFikpWJI/P1ocHA==",
++      "dev": true,
++      "license": "MIT"
++    },
+     "node_modules/tinyglobby": {
+       "version": "0.2.17",
+       "resolved": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
+@@ -2537,6 +2834,36 @@
+         "url": "https://github.com/sponsors/SuperchupuDev"
+       }
+     },
++    "node_modules/tinypool": {
++      "version": "1.1.1",
++      "resolved": "https://registry.npmjs.org/tinypool/-/tinypool-1.1.1.tgz",
++      "integrity": "sha512-Zba82s87IFq9A9XmjiX5uZA/ARWDrB03OHlq+Vw1fSdt0I+4/Kutwy8BP4Y/y/aORMo61FQ0vIb5j44vSo5Pkg==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": "^18.0.0 || >=20.0.0"
++      }
++    },
++    "node_modules/tinyrainbow": {
++      "version": "2.0.0",
++      "resolved": "https://registry.npmjs.org/tinyrainbow/-/tinyrainbow-2.0.0.tgz",
++      "integrity": "sha512-op4nsTR47R6p0vMUUoYl/a+ljLFVtlfaXkLQmqfLR1qHma1h/ysYk4hEXZ880bf2CYgTskvTa/e196Vd5dDQXw==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=14.0.0"
++      }
++    },
++    "node_modules/tinyspy": {
++      "version": "4.0.6",
++      "resolved": "https://registry.npmjs.org/tinyspy/-/tinyspy-4.0.6.tgz",
++      "integrity": "sha512-u8KszXvGfU68hVcZpRHKG28T0krMuv2G5nDhiHaMLen/gIuFEgIJhaJuO69qjnXg5paSrbPMFfx3brNuN8eVSg==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=14.0.0"
++      }
++    },
+     "node_modules/to-regex-range": {
+       "version": "5.0.1",
+       "resolved": "https://registry.npmjs.org/to-regex-range/-/to-regex-range-5.0.1.tgz",
+@@ -2683,6 +3010,29 @@
+         }
+       }
+     },
++    "node_modules/vite-node": {
++      "version": "3.2.4",
++      "resolved": "https://registry.npmjs.org/vite-node/-/vite-node-3.2.4.tgz",
++      "integrity": "sha512-EbKSKh+bh1E1IFxeO0pg1n4dvoOTt0UDiXMd/qn++r98+jPO1xtJilvXldeuQ8giIB5IkpjCgMleHMNEsGH6pg==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "cac": "^6.7.14",
++        "debug": "^4.4.1",
++        "es-module-lexer": "^1.7.0",
++        "pathe": "^2.0.3",
++        "vite": "^5.0.0 || ^6.0.0 || ^7.0.0-0"
++      },
++      "bin": {
++        "vite-node": "vite-node.mjs"
++      },
++      "engines": {
++        "node": "^18.0.0 || ^20.0.0 || >=22.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      }
++    },
+     "node_modules/vite-plugin-singlefile": {
+       "version": "2.3.0",
+       "resolved": "https://registry.npmjs.org/vite-plugin-singlefile/-/vite-plugin-singlefile-2.3.0.tgz",
+@@ -2700,6 +3050,96 @@
+         "vite": "^5.4.11 || ^6.0.0 || ^7.0.0"
+       }
+     },
++    "node_modules/vitest": {
++      "version": "3.2.7",
++      "resolved": "https://registry.npmjs.org/vitest/-/vitest-3.2.7.tgz",
++      "integrity": "sha512-KrxIJ62Fd89gfysR4WotlgZABiz2dqFPgqGzX7s+CwsqLFomRH7777ZcrOD6+WVAh7khPQP41A+BKbpcJFrdEg==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@types/chai": "^5.2.2",
++        "@vitest/expect": "3.2.7",
++        "@vitest/mocker": "3.2.7",
++        "@vitest/pretty-format": "^3.2.7",
++        "@vitest/runner": "3.2.7",
++        "@vitest/snapshot": "3.2.7",
++        "@vitest/spy": "3.2.7",
++        "@vitest/utils": "3.2.7",
++        "chai": "^5.2.0",
++        "debug": "^4.4.1",
++        "expect-type": "^1.2.1",
++        "magic-string": "^0.30.17",
++        "pathe": "^2.0.3",
++        "picomatch": "^4.0.2",
++        "std-env": "^3.9.0",
++        "tinybench": "^2.9.0",
++        "tinyexec": "^0.3.2",
++        "tinyglobby": "^0.2.14",
++        "tinypool": "^1.1.1",
++        "tinyrainbow": "^2.0.0",
++        "vite": "^5.0.0 || ^6.0.0 || ^7.0.0-0",
++        "vite-node": "3.2.4",
++        "why-is-node-running": "^2.3.0"
++      },
++      "bin": {
++        "vitest": "vitest.mjs"
++      },
++      "engines": {
++        "node": "^18.0.0 || ^20.0.0 || >=22.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      },
++      "peerDependencies": {
++        "@edge-runtime/vm": "*",
++        "@types/debug": "^4.1.12",
++        "@types/node": "^18.0.0 || ^20.0.0 || >=22.0.0",
++        "@vitest/browser": "3.2.7",
++        "@vitest/ui": "3.2.7",
++        "happy-dom": "*",
++        "jsdom": "*"
++      },
++      "peerDependenciesMeta": {
++        "@edge-runtime/vm": {
++          "optional": true
++        },
++        "@types/debug": {
++          "optional": true
++        },
++        "@types/node": {
++          "optional": true
++        },
++        "@vitest/browser": {
++          "optional": true
++        },
++        "@vitest/ui": {
++          "optional": true
++        },
++        "happy-dom": {
++          "optional": true
++        },
++        "jsdom": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/why-is-node-running": {
++      "version": "2.3.0",
++      "resolved": "https://registry.npmjs.org/why-is-node-running/-/why-is-node-running-2.3.0.tgz",
++      "integrity": "sha512-hUrmaWBdVDcxvYqnyh09zunKzROWjbZTiNy8dBEjkS7ehEDQibXJ7XvlmtbwuTclUiIyN+CyXQD4Vmko8fNm8w==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "siginfo": "^2.0.0",
++        "stackback": "0.0.2"
++      },
++      "bin": {
++        "why-is-node-running": "cli.js"
++      },
++      "engines": {
++        "node": ">=8"
++      }
++    },
+     "node_modules/yallist": {
+       "version": "3.1.1",
+       "resolved": "https://registry.npmjs.org/yallist/-/yallist-3.1.1.tgz",
+diff --git a/package.json b/package.json
+index adb3dfc..ae87036 100644
+--- a/package.json
++++ b/package.json
+@@ -6,7 +6,9 @@
+   "scripts": {
+     "dev": "vite",
+     "build": "vite build",
+-    "preview": "vite preview"
++    "preview": "vite preview",
++    "test": "vitest run",
++    "typecheck": "tsc --noEmit"
+   },
+   "dependencies": {
+     "@types/katex": "^0.16.8",
+@@ -26,6 +28,7 @@
+     "tailwindcss": "4.1.17",
+     "typescript": "5.9.3",
+     "vite": "7.3.7",
+-    "vite-plugin-singlefile": "2.3.0"
++    "vite-plugin-singlefile": "2.3.0",
++    "vitest": "^3.2.7"
+   }
+ }
+diff --git a/src/App.tsx b/src/App.tsx
+index 8bdf608..2ec88a8 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -6,6 +6,7 @@ import { ProjectsList, ProjectPage } from "./pages/Projects";
+ import { ToolsPage, ReferencesPage } from "./pages/Reference";
+ import Handbook from "./pages/Handbook";
+ import Calculators from "./pages/Calculators";
++import Generator from "./pages/Generator";
+ 
+ export default function App() {
+   const parts = useRoute();
+@@ -27,6 +28,9 @@ export default function App() {
+     case "calculators":
+       page = <Calculators />;
+       break;
++    case "generator":
++      page = <Generator />;
++      break;
+     case "references":
+       page = <ReferencesPage />;
+       break;
+diff --git a/src/components/Layout.tsx b/src/components/Layout.tsx
+index ae3c2ca..e731de4 100644
+--- a/src/components/Layout.tsx
++++ b/src/components/Layout.tsx
+@@ -8,7 +8,8 @@ const items = [
+   { to: "tools", label: "Open-source toolchain", n: "04" },
+   { to: "handbook", label: "Equation handbook", n: "05" },
+   { to: "calculators", label: "Calculators", n: "06" },
+-  { to: "references", label: "References", n: "07" },
++  { to: "generator", label: "Case generator", n: "07" },
++  { to: "references", label: "References", n: "08" },
+ ];
+ 
+ export default function Layout({ route, children }: { route: string; children: ReactNode }) {
+diff --git a/src/lib/casegen.test.ts b/src/lib/casegen.test.ts
+new file mode 100644
+index 0000000..58cd345
+--- /dev/null
++++ b/src/lib/casegen.test.ts
+@@ -0,0 +1,249 @@
++import { describe, expect, it } from "vitest";
++import {
++  GEOMETRIES,
++  PROFILES,
++  blocking,
++  buildCase,
++  buildZip,
++  defaultSpec,
++  derived,
++  setupScript,
++  validate,
++} from "./casegen";
++import type { CaseSpec, GeometryId, ProfileId } from "./casegen";
++
++const geometries = Object.keys(GEOMETRIES) as GeometryId[];
++const profiles = Object.keys(PROFILES) as ProfileId[];
++
++const make = (patch: Partial<CaseSpec> = {}): CaseSpec => ({ ...defaultSpec, ...patch });
++const content = (spec: CaseSpec, path: string) =>
++  buildCase(spec).files.find((file) => file.path === path)?.content ?? "";
++
++/** Patch names declared in a mesh's boundary block, in order. */
++const meshPatches = (mesh: string) =>
++  mesh
++    .slice(mesh.indexOf("boundary"))
++    .split("\n")
++    .filter((line) => /^ {4}\w+$/.test(line))
++    .map((line) => line.trim());
++
++/** Patch entries in a generated field's boundaryField block. */
++const fieldPatches = (field: string) =>
++  field
++    .slice(field.indexOf("boundaryField"))
++    .split("\n")
++    .filter((line) => /^ {4}\w+$/.test(line))
++    .map((line) => line.trim())
++    .filter((name) => name !== "boundaryField");
++
++describe("validate", () => {
++  it("passes the shipped default spec", () => {
++    expect(blocking(defaultSpec)).toBe(0);
++  });
++
++  it("blocks non-physical inputs instead of emitting a broken case", () => {
++    const broken: Partial<CaseSpec>[] = [
++      { L: 0 },
++      { L: -0.1 },
++      { cells: 0 },
++      { cells: Number.NaN },
++      { U: Number.NaN },
++      { nu: 0 },
++      { nu: -1e-4 },
++      { deltaT: 0 },
++      { deltaT: -0.002 },
++      { endTime: 0 },
++      { writeInterval: 0 },
++      { nCores: 0, parallel: true },
++    ];
++    for (const patch of broken) expect(blocking(make(patch)), JSON.stringify(patch)).toBeGreaterThan(0);
++  });
++
++  it("warns, but does not block, on an unresolved flow", () => {
++    const spec = make({ cells: 12, U: 10, nu: 1e-6 });
++    const issues = validate(spec);
++    expect(issues.some((issue) => issue.severity === "warning")).toBe(true);
++    expect(blocking(spec)).toBe(0);
++  });
++
++  it("always explains how to fix what it flags", () => {
++    for (const patch of [{ L: -1 }, { nu: 0 }, { cells: 3 }]) {
++      for (const issue of validate(make(patch))) {
++        expect(issue.message.length).toBeGreaterThan(10);
++        expect(issue.fix.length).toBeGreaterThan(10);
++      }
++    }
++  });
++});
++
++describe("derived", () => {
++  it("computes Re, Co, Pe and the step count from the spec", () => {
++    const spec = make({ L: 0.1, U: 1, nu: 1e-4, cells: 64, deltaT: 0.002, endTime: 5 });
++    const rows = Object.fromEntries(derived(spec).map((row) => [row.label, row.value]));
++    expect(rows["Reynolds number Re = U L / ν"]).toBe("1000");
++    expect(rows["Cell size Δx"]).toBe("0.001563 m");
++    expect(rows["Courant number Co = U Δt / Δx"]).toBe("1.28");
++    expect(rows["Time steps"]).toBe("2,500");
++  });
++
++  it("reports the shedding period for the cylinder only", () => {
++    const labels = (geometry: GeometryId) => derived(make({ geometry, U: 1, L: 0.1 })).map((r) => r.label);
++    expect(labels("cylinder-wake").some((label) => label.startsWith("Shedding period"))).toBe(true);
++    expect(labels("lid-driven-cavity").some((label) => label.startsWith("Shedding period"))).toBe(false);
++  });
++
++  it("degrades gracefully when the inputs are unusable", () => {
++    const rows = derived(make({ L: -1 }));
++    expect(rows).toHaveLength(1);
++    expect(rows[0].value).toBe("–");
++  });
++});
++
++describe("buildCase", () => {
++  it.each(profiles)("%s writes the full case skeleton", (profile) => {
++    const paths = buildCase(make({ profile })).files.map((file) => file.path);
++    for (const required of [
++      "system/blockMeshDict",
++      "system/controlDict",
++      "system/fvSchemes",
++      "system/fvSolution",
++      "0/U",
++      "0/p",
++      "Allrun",
++      "Allclean",
++      "README.md",
++      "PARAMETERS.csv",
++      "VALIDATION_REPORT.md",
++      "CASE_MANIFEST.json",
++    ]) {
++      expect(paths, `${profile} missing ${required}`).toContain(required);
++    }
++  });
++
++  it("uses the constants and functions layout of each distribution", () => {
++    const esi = buildCase(make({ profile: "esi-2312" }));
++    const foundation = buildCase(make({ profile: "foundation-14" }));
++    const esiPaths = esi.files.map((file) => file.path);
++    const foundationPaths = foundation.files.map((file) => file.path);
++
++    expect(esiPaths).toContain("constant/transportProperties");
++    expect(esiPaths).toContain("constant/turbulenceProperties");
++    expect(esiPaths).not.toContain("system/functions");
++    expect(content(make({ profile: "esi-2312" }), "system/controlDict")).toContain("application     icoFoam;");
++
++    expect(foundationPaths).toContain("constant/physicalProperties");
++    expect(foundationPaths).toContain("constant/momentumTransport");
++    expect(foundationPaths).toContain("system/functions");
++    expect(content(make({ profile: "foundation-14" }), "system/controlDict")).toContain("application     foamRun;");
++  });
++
++  it("only writes decomposeParDict for parallel runs", () => {
++    expect(buildCase(make({ parallel: false })).files.map((file) => file.path)).not.toContain("system/decomposeParDict");
++    expect(buildCase(make({ parallel: true })).files.map((file) => file.path)).toContain("system/decomposeParDict");
++  });
++
++  it("omits optional artefacts when they are switched off", () => {
++    const bare = buildCase(make({ residuals: false, probes: false, python: false })).files.map((file) => file.path);
++    expect(bare).not.toContain("scripts/postprocess.py");
++    expect(content(make({ residuals: false, probes: false }), "system/controlDict")).not.toContain("probes");
++  });
++
++  it.each(geometries)("keeps every field patch in the mesh — %s", (geometry) => {
++    for (const profile of profiles) {
++      const spec = make({ geometry, profile });
++      const boundaries = meshPatches(content(spec, "system/blockMeshDict"));
++      expect(boundaries.length).toBeGreaterThan(2);
++      for (const field of ["0/U", "0/p"]) {
++        for (const patch of fieldPatches(content(spec, field))) {
++          expect(boundaries, `${geometry}/${profile}: ${field} BC ${patch} has no mesh patch`).toContain(patch);
++        }
++      }
++    }
++  });
++
++  it.each(geometries)("balances every dictionary and stays finite — %s", (geometry) => {
++    for (const profile of profiles) {
++      for (const parallel of [false, true]) {
++        for (const file of buildCase(make({ geometry, profile, parallel })).files) {
++          expect(file.content, `${file.path} non-finite`).not.toMatch(/NaN|Infinity|undefined/);
++          if (!/\.(md|json|csv)$/.test(file.path)) {
++            const open = (file.content.match(/\{/g) ?? []).length;
++            const close = (file.content.match(/\}/g) ?? []).length;
++            expect(open, `${file.path} braces`).toBe(close);
++          }
++          if (file.path.endsWith(".json")) expect(() => JSON.parse(file.content)).not.toThrow();
++        }
++      }
++    }
++  });
++
++  it("records the spec in PARAMETERS.csv and the manifest", () => {
++    const spec = make({ name: "Step sweep", L: 0.02, cells: 40 });
++    const manifest = JSON.parse(content(spec, "CASE_MANIFEST.json"));
++    expect(manifest.name).toBe("Step sweep");
++    expect(manifest.files).toContain("system/blockMeshDict");
++    expect(manifest.files).not.toContain("CASE_MANIFEST.json");
++    expect(content(spec, "PARAMETERS.csv")).toContain("0.02");
++  });
++
++  it("strips shell metacharacters out of the case name", () => {
++    const hostile = make({ name: 'x"; rm -rf ~; $(id) `id`\nname' });
++    const build = buildCase(hostile);
++    expect(build.slug).toMatch(/^[a-z0-9-]+$/);
++    // The name only reaches humans through the README title, the manifest and the CSV.
++    const readme = build.files.find((file) => file.path === "README.md")!.content.split("\n")[0];
++    const manifest = JSON.parse(build.files.find((file) => file.path === "CASE_MANIFEST.json")!.content).name;
++    const csv = build.files.find((file) => file.path === "PARAMETERS.csv")!.content;
++    for (const [where, text] of [["README title", readme], ["manifest name", manifest], ["PARAMETERS.csv", csv]] as const) {
++      for (const meta of ["$(", "`", "\"", ";", "{", "}", "|", "<", ">"]) {
++        expect(text, `${where} kept ${meta}`).not.toContain(meta);
++      }
++    }
++    // …and never enters the scripts: they are byte-identical to a clean run.
++    const clean = buildCase(make({ name: "Clean name" }));
++    for (const path of ["Allrun", "Allclean"]) {
++      expect(build.files.find((file) => file.path === path)!.content).toBe(
++        clean.files.find((file) => file.path === path)!.content,
++      );
++    }
++  });
++
++  it("falls back to a usable slug for a name with no latin characters", () => {
++    expect(buildCase(make({ name: "キャビティ" })).slug).toBe("case");
++    expect(buildCase(make({ name: "" })).slug).toBe("case");
++  });
++});
++
++describe("buildZip", () => {
++  it("nests the case in its slug folder and ships a verifiable manifest", async () => {
++    const build = buildCase(make({ name: "Zip check", parallel: true }));
++    const zip = await import("jszip");
++    const archive = await zip.loadAsync(await (await buildZip(build)).arrayBuffer());
++    const paths = Object.keys(archive.files);
++    expect(paths.every((path) => path.startsWith("zip-check/"))).toBe(true);
++    expect(paths).toContain("zip-check/Allrun");
++    const sums = await archive.file("zip-check/CHECKSUMS.sha256")!.async("string");
++    expect(sums.trim().split("\n")).toHaveLength(build.files.length);
++    expect(sums).toContain("  system/blockMeshDict");
++  });
++});
++
++describe("setupScript", () => {
++  it("writes the case through a quoted heredoc that the name cannot break out of", () => {
++    const build = buildCase(make({ name: "Quote' test" }));
++    const script = setupScript(build);
++    expect(script.startsWith("#!/bin/bash")).toBe(true);
++    expect(script).toContain("set -e");
++    const marker = script.match(/<<'(\w+)'/)![1];
++    // open + close marker for every file, and no stray occurrence inside file content
++    expect(script.split(marker).length - 1).toBe(2 * build.files.length);
++  });
++
++  it("recreates every generated file", () => {
++    const build = buildCase(make({ parallel: true }));
++    const script = setupScript(build);
++    for (const file of build.files) {
++      expect(script).toContain(`cat > "${file.path}" <<'`);
++    }
++  });
++});
+diff --git a/src/lib/casegen.ts b/src/lib/casegen.ts
+new file mode 100644
+index 0000000..e2b12f6
+--- /dev/null
++++ b/src/lib/casegen.ts
+@@ -0,0 +1,966 @@
++/**
++ * Case generator — the free-form counterpart to the curated project lab.
++ *
++ * Port of the standalone OpenFOAM case generator (github.com/x7z9/openfoam-case-generator)
++ * into this course's stack: no React here, only a validated spec → case files → ZIP.
++ * Every dictionary is written with the house helpers in ./foam so the output matches
++ * the style of the eleven project generators.
++ */
++import {
++  ALLCLEAN,
++  allrun,
++  bc,
++  controlDict,
++  dict,
++  D,
++  f,
++  field,
++  fmt,
++  fvSchemes,
++  num,
++  transport,
++  turbProps,
++  uni,
++  uniV,
++} from "./foam";
++import type { CaseFile } from "./types";
++
++export type ProfileId = "esi-2312" | "foundation-14";
++export type GeometryId = "lid-driven-cavity" | "planar-channel" | "backward-facing-step" | "cylinder-wake";
++
++export interface CaseSpec {
++  name: string;
++  profile: ProfileId;
++  geometry: GeometryId;
++  /** characteristic length: cavity side, channel height, step height or cylinder diameter [m] */
++  L: number;
++  /** cells across the characteristic length */
++  cells: number;
++  /** inlet / lid velocity [m/s] */
++  U: number;
++  /** kinematic viscosity [m²/s] */
++  nu: number;
++  deltaT: number;
++  endTime: number;
++  /** write interval in time steps */
++  writeInterval: number;
++  residuals: boolean;
++  probes: boolean;
++  python: boolean;
++  parallel: boolean;
++  nCores: number;
++}
++
++export const PROFILES: Record<ProfileId, { label: string; solver: string; post: string; constants: string }> = {
++  "esi-2312": {
++    label: "OpenFOAM-ESI v2312",
++    solver: "icoFoam",
++    post: "postProcess",
++    constants: "transportProperties + turbulenceProperties, functions inside controlDict",
++  },
++  "foundation-14": {
++    label: "OpenFOAM Foundation v14",
++    solver: "foamRun",
++    post: "foamPostProcess",
++    constants: "physicalProperties + momentumTransport, functions in system/functions",
++  },
++};
++
++export const GEOMETRIES: Record<
++  GeometryId,
++  { label: string; lengthLabel: string; hint: string; note: string; patches: string }
++> = {
++  "lid-driven-cavity": {
++    label: "Lid-driven cavity",
++    lengthLabel: "Cavity side L",
++    hint: "Square, top lid moving at U. Benchmark: Ghia et al. (1982).",
++    note: "The lid corners are singular, so wall shear is mesh-dependent — compare velocities, not stresses.",
++    patches: "movingWall · fixedWalls · frontAndBack (empty)",
++  },
++  "planar-channel": {
++    label: "Planar channel",
++    lengthLabel: "Channel height H",
++    hint: "Length 10 H, uniform inlet, no-slip walls. Develops a parabolic profile.",
++    note: "A starter for Hagen–Poiseuille flow: inlet is uniform, so read the profile at x ≈ 8 H. A circular pipe needs a wedge or snappyHexMesh.",
++    patches: "inlet · outlet · walls · frontAndBack (empty)",
++  },
++  "backward-facing-step": {
++    label: "Backward-facing step",
++    lengthLabel: "Step height h",
++    hint: "Inlet 4 h upstream, 16 h downstream, expansion ratio 2. Separation and reattachment.",
++    note: "Reattachment length is the metric to report; refine the recirculation zone before comparing with literature.",
++    patches: "inlet · outlet · walls · frontAndBack (empty)",
++  },
++  "cylinder-wake": {
++    label: "Cylinder wake (box domain)",
++    lengthLabel: "Cylinder diameter D",
++    hint: "20 D × 10 D box, free-slip top/bottom. Vortex shedding at Re ≳ 50.",
++    note: "The domain is a box: add the cylinder surface with snappyHexMesh before taking drag or Strouhal data seriously.",
++    patches: "inlet · outlet · walls (slip) · frontAndBack (empty)",
++  },
++};
++
++export const defaultSpec: CaseSpec = {
++  name: "Cavity study",
++  profile: "esi-2312",
++  geometry: "lid-driven-cavity",
++  L: 0.1,
++  cells: 64,
++  U: 1,
++  nu: 1e-4,
++  deltaT: 0.002,
++  endTime: 5,
++  writeInterval: 100,
++  residuals: true,
++  probes: true,
++  python: true,
++  parallel: false,
++  nCores: 4,
++};
++
++/* ------------------------------------------------------------------ checks */
++
++export type Severity = "fatal" | "warning";
++export interface Issue {
++  stage: "A" | "B" | "C" | "D" | "E" | "F";
++  severity: Severity;
++  message: string;
++  fix: string;
++}
++
++const finite = (x: number) => typeof x === "number" && Number.isFinite(x);
++
++/** Stages A–F, the same order the standalone tool uses. Blocking issues stop the export. */
++export function validate(s: CaseSpec): Issue[] {
++  const out: Issue[] = [];
++  const push = (stage: Issue["stage"], severity: Severity, message: string, fix: string) =>
++    out.push({ stage, severity, message, fix });
++
++  // A — inputs
++  if (!s.name.trim()) push("A", "fatal", "Name is empty", "Give the case a name; it becomes the ZIP folder and README title.");
++  if (s.name.length > 80) push("A", "warning", "Name is longer than 80 characters", "Shorten it — long names make unwieldy paths.");
++  if (!finite(s.L) || s.L <= 0) push("A", "fatal", "Characteristic length must be a positive number", "Typical: 0.01–1 m.");
++  if (!finite(s.cells) || !Number.isInteger(s.cells) || s.cells < 4) push("A", "fatal", "Cells must be an integer ≥ 4", "Below 4 cells the profile cannot be resolved.");
++  if (s.cells > 400) push("A", "warning", "More than 400 cells per direction", "Start coarse (32–64) and refine after checkMesh.");
++  if (!finite(s.U) || s.U <= 0) push("A", "fatal", "Velocity must be positive", "Set the lid or inlet speed in m/s.");
++  if (!finite(s.deltaT) || s.deltaT <= 0) push("A", "fatal", "Time step must be positive", "Derive it from a target Courant number (see Calculators).");
++  if (!finite(s.endTime) || s.endTime <= 0) push("A", "fatal", "End time must be positive", "Use at least 20 convective times L/U.");
++  if (finite(s.deltaT) && finite(s.endTime) && s.deltaT > 0 && s.endTime <= s.deltaT)
++    push("A", "fatal", "End time is not longer than one time step", "Set endTime ≥ 10 Δt.");
++  if (!finite(s.writeInterval) || !Number.isInteger(s.writeInterval) || s.writeInterval < 1)
++    push("A", "fatal", "Write interval must be a positive whole number of steps", "10–100 steps is reasonable.");
++  if (s.parallel && (!finite(s.nCores) || !Number.isInteger(s.nCores) || s.nCores < 2 || s.nCores > 256))
++    push("A", "fatal", "Parallel run needs 2–256 subdomains", "Set the number of cores, or turn parallel off.");
++
++  // B — physics
++  if (!finite(s.nu) || s.nu <= 0) push("B", "fatal", "Kinematic viscosity must be positive", "Air ≈ 1.5e-5, water ≈ 1e-6 m²/s.");
++  if (finite(s.nu) && s.nu > 1) push("B", "warning", "ν > 1 m²/s is thicker than any common fluid", "Check the unit — m²/s, not cP or Pa·s.");
++
++  // C — dimensional / regime
++  if (out.some((i) => i.severity === "fatal")) return out; // derived checks need valid numbers
++  const dx = s.L / s.cells;
++  const re = (s.U * s.L) / s.nu;
++  const co = (s.U * s.deltaT) / dx;
++  const pe = (s.U * dx) / s.nu;
++  if (re > 2000) push("C", "warning", `Re = ${fmt(re, 4)} is turbulent`, "This generator emits a laminar case; switch to a RANS project for Re > 2000.");
++  if (co > 1) push("C", "warning", `Courant number ${fmt(co, 3)} exceeds 1`, "Reduce Δt or refine the mesh; PISO tolerates brief excursions only.");
++  if (co < 0.05) push("C", "warning", `Courant number ${fmt(co, 3)} is very low`, "You are paying for steps you do not need — raise Δt.");
++  if (pe > 2) push("C", "warning", `Cell Péclet ${fmt(pe, 3)} > 2`, "Kept stable by linearUpwind; central differencing would oscillate.");
++
++  // D — profile / geometry capability
++  if (s.parallel && s.cells * s.cells < s.nCores) push("D", "warning", "Fewer cells than subdomains", "decomposePar will fail — lower the core count or refine.");
++
++  // E — cross-file consistency (patch names are generated from the geometry, so this is a guard)
++  if (!GEOMETRIES[s.geometry]) push("E", "fatal", "Unknown geometry", "Pick one of the four canonical cases.");
++
++  // F — numerical readiness
++  const steps = Math.round(s.endTime / s.deltaT);
++  if (steps < 10) push("F", "warning", `Only ${steps} time steps`, "The run is too short to say anything.");
++  if (s.writeInterval > steps) push("F", "warning", "Write interval exceeds the run length", "No field will be written apart from the final time.");
++  return out;
++}
++
++export const blocking = (s: CaseSpec) => validate(s).filter((i) => i.severity === "fatal").length;
++export const canExport = (s: CaseSpec) => blocking(s) === 0;
++
++/* ------------------------------------------------------------------ derived */
++
++export interface Derived {
++  label: string;
++  value: string;
++  note?: string;
++  warn?: boolean;
++}
++
++export function derived(s: CaseSpec): Derived[] {
++  const ok =
++    [s.L, s.cells, s.U, s.nu, s.deltaT, s.endTime].every(finite) &&
++    s.L > 0 &&
++    s.cells >= 1 &&
++    s.nu > 0 &&
++    s.deltaT > 0 &&
++    s.endTime > 0;
++  if (!ok) return [{ label: "Derived quantities", value: "–", note: "Fix the inputs marked in red first." }];
++  const dx = s.L / s.cells;
++  const re = (s.U * s.L) / s.nu;
++  const co = (s.U * s.deltaT) / dx;
++  const pe = (s.U * dx) / s.nu;
++  const steps = Math.round(s.endTime / s.deltaT);
++  const cells = cellCount(s);
++  const rows: Derived[] = [
++    { label: "Reynolds number Re = U L / ν", value: fmt(re, 4), note: re > 2000 ? "laminar template is out of range" : "laminar regime", warn: re > 2000 },
++    { label: "Courant number Co = U Δt / Δx", value: fmt(co, 3), note: "target ≤ 1", warn: co > 1 },
++    { label: "Cell size Δx", value: `${fmt(dx)} m` },
++    { label: "Cell Péclet Pe = U Δx / ν", value: fmt(pe, 3), note: "≤ 2 for central differencing", warn: pe > 2 },
++    { label: "Approximate cells", value: cells.toLocaleString("en-US") },
++    { label: "Time steps", value: steps.toLocaleString("en-US") },
++  ];
++  if (s.geometry === "cylinder-wake") {
++    rows.push({
++      label: "Shedding period at St = 0.2",
++      value: `${fmt(s.L / (0.2 * s.U))} s`,
++      note: "run at least 10 periods",
++    });
++  }
++  return rows;
++}
++
++function cellCount(s: CaseSpec): number {
++  const n = Math.max(4, Math.round(s.cells));
++  switch (s.geometry) {
++    case "lid-driven-cavity":
++      return n * n;
++    case "planar-channel":
++      return 4 * n * n;
++    case "backward-facing-step": {
++      const m = Math.max(4, Math.floor(n / 2));
++      return 14 * m * m;
++    }
++    case "cylinder-wake":
++      return 2 * n * n;
++  }
++}
++
++/* ------------------------------------------------------------------ mesh */
++
++const F = (x: number, d = 6) => num(x, d);
++
++function blockMeshDict(s: CaseSpec): string {
++  const L = s.L;
++  const n = Math.max(4, Math.round(s.cells));
++  switch (s.geometry) {
++    case "lid-driven-cavity": {
++      const dz = 0.1 * L;
++      return dict(
++        "blockMeshDict",
++        `
++scale   1;
++
++vertices
++(
++    (0 0 0)
++    (${F(L)} 0 0)
++    (${F(L)} ${F(L)} 0)
++    (0 ${F(L)} 0)
++    (0 0 ${F(dz)})
++    (${F(L)} 0 ${F(dz)})
++    (${F(L)} ${F(L)} ${F(dz)})
++    (0 ${F(L)} ${F(dz)})
++);
++
++blocks
++(
++    hex (0 1 2 3 4 5 6 7) (${n} ${n} 1) simpleGrading (1 1 1)
++);
++
++edges
++(
++);
++
++boundary
++(
++    movingWall
++    {
++        type wall;
++        faces ((3 7 6 2));
++    }
++    fixedWalls
++    {
++        type wall;
++        faces ((0 4 7 3) (2 6 5 1) (1 5 4 0));
++    }
++    frontAndBack
++    {
++        type empty;
++        faces ((0 3 2 1) (4 5 6 7));
++    }
++);
++
++mergePatchPairs
++(
++);`,
++      );
++    }
++    case "planar-channel": {
++      const H = L;
++      const Lx = 10 * L;
++      const dz = 0.1 * H;
++      return dict(
++        "blockMeshDict",
++        `
++scale   1;
++
++vertices
++(
++    (0 0 0)
++    (${F(Lx)} 0 0)
++    (${F(Lx)} ${F(H)} 0)
++    (0 ${F(H)} 0)
++    (0 0 ${F(dz)})
++    (${F(Lx)} 0 ${F(dz)})
++    (${F(Lx)} ${F(H)} ${F(dz)})
++    (0 ${F(H)} ${F(dz)})
++);
++
++blocks
++(
++    hex (0 1 2 3 4 5 6 7) (${4 * n} ${n} 1) simpleGrading (1 1 1)
++);
++
++edges
++(
++);
++
++boundary
++(
++    inlet
++    {
++        type patch;
++        faces ((0 4 7 3));
++    }
++    outlet
++    {
++        type patch;
++        faces ((1 2 6 5));
++    }
++    walls
++    {
++        type wall;
++        faces ((3 7 6 2) (0 1 5 4));
++    }
++    frontAndBack
++    {
++        type empty;
++        faces ((0 3 2 1) (4 5 6 7));
++    }
++);
++
++mergePatchPairs
++(
++);`,
++      );
++    }
++    case "backward-facing-step": {
++      const h = L;
++      const L1 = 4 * h;
++      const L2 = 16 * h;
++      const m = Math.max(4, Math.floor(n / 2));
++      return dict(
++        "blockMeshDict",
++        `
++scale   1;
++
++vertices
++(
++    (${F(-L1)} ${F(h)} 0)
++    (0 ${F(h)} 0)
++    (${F(L2)} ${F(h)} 0)
++    (${F(-L1)} ${F(2 * h)} 0)
++    (0 ${F(2 * h)} 0)
++    (${F(L2)} ${F(2 * h)} 0)
++    (0 0 0)
++    (${F(L2)} 0 0)
++    (${F(-L1)} ${F(h)} ${F(0.1 * h)})
++    (0 ${F(h)} ${F(0.1 * h)})
++    (${F(L2)} ${F(h)} ${F(0.1 * h)})
++    (${F(-L1)} ${F(2 * h)} ${F(0.1 * h)})
++    (0 ${F(2 * h)} ${F(0.1 * h)})
++    (${F(L2)} ${F(2 * h)} ${F(0.1 * h)})
++    (0 0 ${F(0.1 * h)})
++    (${F(L2)} 0 ${F(0.1 * h)})
++);
++
++blocks
++(
++    hex (0 1 4 3 8 9 12 11) (${2 * m} ${m} 1) simpleGrading (1 1 1)
++    hex (1 2 5 4 9 10 13 12) (${6 * m} ${m} 1) simpleGrading (1 1 1)
++    hex (6 7 2 1 14 15 10 9) (${6 * m} ${m} 1) simpleGrading (1 1 1)
++);
++
++edges
++(
++);
++
++boundary
++(
++    inlet
++    {
++        type patch;
++        faces ((0 8 11 3));
++    }
++    outlet
++    {
++        type patch;
++        faces ((2 5 13 10) (7 2 10 15));
++    }
++    walls
++    {
++        type wall;
++        faces ((3 11 12 4) (4 12 13 5) (0 1 9 8) (1 6 14 9) (6 7 15 14));
++    }
++    frontAndBack
++    {
++        type empty;
++        faces ((0 3 4 1) (1 4 5 2) (6 1 2 7) (8 9 12 11) (9 10 13 12) (14 15 10 9));
++    }
++);
++
++mergePatchPairs
++(
++);`,
++      );
++    }
++    case "cylinder-wake": {
++      const d = L;
++      const dz = 0.5 * d;
++      return dict(
++        "blockMeshDict",
++        `
++scale   1;
++
++vertices
++(
++    (${F(-5 * d)} ${F(-5 * d)} 0)
++    (${F(15 * d)} ${F(-5 * d)} 0)
++    (${F(15 * d)} ${F(5 * d)} 0)
++    (${F(-5 * d)} ${F(5 * d)} 0)
++    (${F(-5 * d)} ${F(-5 * d)} ${F(dz)})
++    (${F(15 * d)} ${F(-5 * d)} ${F(dz)})
++    (${F(15 * d)} ${F(5 * d)} ${F(dz)})
++    (${F(-5 * d)} ${F(5 * d)} ${F(dz)})
++);
++
++blocks
++(
++    hex (0 1 2 3 4 5 6 7) (${2 * n} ${n} 1) simpleGrading (1 1 1)
++);
++
++edges
++(
++);
++
++boundary
++(
++    inlet
++    {
++        type patch;
++        faces ((0 4 7 3));
++    }
++    outlet
++    {
++        type patch;
++        faces ((1 2 6 5));
++    }
++    walls
++    {
++        type patch;
++        faces ((3 7 6 2) (0 1 5 4));
++    }
++    frontAndBack
++    {
++        type empty;
++        faces ((0 3 2 1) (4 5 6 7));
++    }
++);
++
++mergePatchPairs
++(
++);`,
++      );
++    }
++  }
++}
++
++/* ------------------------------------------------------------------ fields */
++
++function fields(s: CaseSpec): CaseFile[] {
++  const vel = uniV(F(s.U), 0, 0);
++  const patches =
++    s.geometry === "lid-driven-cavity"
++      ? {
++          U: [bc("movingWall", { type: "fixedValue", value: vel }), bc("fixedWalls", { type: "noSlip" })],
++          p: [bc("movingWall", { type: "zeroGradient" }), bc("fixedWalls", { type: "zeroGradient" })],
++        }
++      : s.geometry === "cylinder-wake"
++        ? {
++            U: [
++              bc("inlet", { type: "fixedValue", value: vel }),
++              bc("outlet", { type: "zeroGradient" }),
++              bc("walls", { type: "slip" }),
++            ],
++            p: [
++              bc("inlet", { type: "zeroGradient" }),
++              bc("outlet", { type: "fixedValue", value: uni(0) }),
++              bc("walls", { type: "zeroGradient" }),
++            ],
++          }
++        : {
++            U: [
++              bc("inlet", { type: "fixedValue", value: vel }),
++              bc("outlet", { type: "zeroGradient" }),
++              bc("walls", { type: "noSlip" }),
++            ],
++            p: [
++              bc("inlet", { type: "zeroGradient" }),
++              bc("outlet", { type: "fixedValue", value: uni(0) }),
++              bc("walls", { type: "zeroGradient" }),
++            ],
++          };
++
++  return [
++    f("0/U", field("vector", "U", D.U, uniV(0, 0, 0), patches.U)),
++    f("0/p", field("scalar", "p", D.p, uni(0), patches.p)),
++  ];
++}
++
++/* ------------------------------------------------------------------ function objects */
++
++function probePoint(s: CaseSpec): string {
++  switch (s.geometry) {
++    case "lid-driven-cavity":
++      return vec3(0.5 * s.L, 0.5 * s.L, 0.05 * s.L);
++    case "planar-channel":
++      return vec3(8 * s.L, 0.5 * s.L, 0.05 * s.L);
++    case "backward-facing-step":
++      return vec3(8 * s.L, s.L, 0.05 * s.L);
++    case "cylinder-wake":
++      return vec3(3 * s.L, 0, 0.25 * s.L);
++  }
++}
++
++const vec3 = (x: number, y: number, z: number) => `(${F(x)} ${F(y)} ${F(z)})`;
++
++function functionObjects(s: CaseSpec): string {
++  const parts: string[] = [];
++  if (s.residuals) {
++    parts.push(`
++    residuals
++    {
++        type            residuals;
++        libs            (utilityFunctionObjects);
++        writeControl    timeStep;
++        writeInterval   ${s.writeInterval};
++        fields          (U p);
++    }`);
++  }
++  if (s.probes) {
++    parts.push(`
++    probes
++    {
++        type            probes;
++        libs            (sampling);
++        writeControl    timeStep;
++        writeInterval   ${s.writeInterval};
++        fields          (U p);
++        probeLocations
++        (
++            ${probePoint(s)}
++        );
++    }`);
++  }
++  return parts.join("");
++}
++
++/* ------------------------------------------------------------------ build */
++
++const sanitize = (text: string, max = 80) =>
++  text
++    .replace(/[\r\n\t]/g, " ")
++    .replace(/[`$\\";{}<>|]/g, "")
++    .replace(/\s+/g, " ")
++    .trim()
++    .slice(0, max);
++
++export interface CaseBuild {
++  files: CaseFile[];
++  slug: string;
++}
++
++export function buildCase(raw: CaseSpec): CaseBuild {
++  const s: CaseSpec = { ...raw, name: sanitize(raw.name) || "case" };
++  const esi = s.profile === "esi-2312";
++  const profile = PROFILES[s.profile];
++  const geo = GEOMETRIES[s.geometry];
++  const fo = functionObjects(s);
++  const slug = s.name
++    .toLowerCase()
++    .replace(/[^a-z0-9]+/g, "-")
++    .replace(/^-|-$/g, "")
++    .slice(0, 40) || "case";
++
++  const files: CaseFile[] = [
++    f("system/blockMeshDict", blockMeshDict(s)),
++    f(
++      "system/controlDict",
++      controlDict({
++        app: profile.solver,
++        endTime: F(s.endTime),
++        deltaT: F(s.deltaT),
++        writeControl: "timeStep",
++        writeInterval: s.writeInterval,
++        functions: esi ? fo : undefined,
++      }),
++    ),
++    f(
++      "system/fvSchemes",
++      fvSchemes({
++        ddt: "Euler",
++        div: `    default         none;\n    div(phi,U)      Gauss linearUpwind grad(U);`,
++      }),
++    ),
++    f(
++      "system/fvSolution",
++      dict(
++        "fvSolution",
++        `
++solvers
++{
++    p
++    {
++        solver          PCG;
++        preconditioner  DIC;
++        tolerance       1e-06;
++        relTol          0.05;
++    }
++
++    pFinal
++    {
++        $p;
++        relTol          0;
++    }
++
++    U
++    {
++        solver          smoothSolver;
++        smoother        symGaussSeidel;
++        tolerance       1e-06;
++        relTol          0;
++    }
++}
++
++PISO
++{
++    nCorrectors     2;
++    nNonOrthogonalCorrectors 0;
++    pRefCell        0;
++    pRefValue       0;
++}`,
++      ),
++    ),
++    ...fields(s),
++  ];
++
++  if (esi) {
++    files.push(
++      f("constant/transportProperties", transport(s.nu)),
++      f("constant/turbulenceProperties", turbProps("laminar")),
++    );
++  } else {
++    files.push(
++      f(
++        "constant/physicalProperties",
++        dict(
++          "physicalProperties",
++          `
++viscosityModel  constant;
++
++nu              ${F(s.nu)};`,
++        ),
++      ),
++      f(
++        "constant/momentumTransport",
++        dict(
++          "momentumTransport",
++          `
++simulationType  laminar;`,
++        ),
++      ),
++      f("system/functions", dict("functions", fo)),
++    );
++  }
++
++  if (s.parallel) {
++    files.push(
++      f(
++        "system/decomposeParDict",
++        dict(
++          "decomposeParDict",
++          `
++numberOfSubdomains  ${Math.round(s.nCores)};
++method              scotch;`,
++        ),
++      ),
++    );
++  }
++
++  const serialSteps = `runApplication blockMesh
++runApplication checkMesh
++runApplication ${profile.solver}`;
++  const parallelSteps = `runApplication blockMesh
++runApplication checkMesh
++runApplication decomposePar
++echo "Running ${profile.solver} on ${Math.round(s.nCores)} ranks…"
++mpirun -np ${Math.round(s.nCores)} ${profile.solver} -parallel > log.${profile.solver} 2>&1
++runApplication reconstructPar`;
++  const postStep = s.residuals || s.probes ? `\nrunApplication ${profile.post} -latestTime` : "";
++
++  files.push(
++    f("Allrun", allrun(`${s.parallel ? parallelSteps : serialSteps}${postStep}`), "bash"),
++    f("Allclean", ALLCLEAN, "bash"),
++  );
++
++  if (s.python) {
++    files.push(f("scripts/postprocess.py", postprocessPy(geo.label, slug), "python"));
++  }
++
++  const issues = validate(s);
++  files.push(
++    f("README.md", readme(s, profile, geo, issues), "text"),
++    f("PARAMETERS.csv", parametersCsv(s), "text"),
++    f("VALIDATION_REPORT.md", validationReport(s, profile, geo, issues), "text"),
++  );
++
++  files.push(
++    f(
++      "CASE_MANIFEST.json",
++      JSON.stringify(
++        {
++          generator: "OpenFOAM Research Masterclass — case generator",
++          target: profile.label,
++          solver: profile.solver,
++          geometry: s.geometry,
++          name: s.name,
++          parameters: {
++            L: s.L,
++            cells: s.cells,
++            U: s.U,
++            nu: s.nu,
++            deltaT: s.deltaT,
++            endTime: s.endTime,
++            writeInterval: s.writeInterval,
++            parallel: s.parallel,
++            nCores: s.parallel ? s.nCores : 1,
++          },
++          validation: issues.length === 0 ? "no issues" : issues.map((i) => `${i.stage}/${i.severity}: ${i.message}`),
++          files: files.map((x) => x.path),
++          checksums: "CHECKSUMS.sha256 (written by the browser when the ZIP is created)",
++        },
++        null,
++        2,
++      ),
++      "text",
++    ),
++  );
++
++  return { files: sortFiles(files), slug };
++}
++
++const rank = (p: string) =>
++  /^Allrun|^Allclean/.test(p) ? 0 : p.startsWith("system/") ? 1 : p.startsWith("constant/") ? 2 : p.startsWith("0/") ? 3 : p.startsWith("scripts/") ? 4 : 5;
++
++const sortFiles = (files: CaseFile[]) =>
++  [...files].sort((a, b) => rank(a.path) - rank(b.path) || a.path.localeCompare(b.path));
++
++function parametersCsv(s: CaseSpec): string {
++  const dx = s.L / s.cells;
++  const rows = [
++    ["parameter", "value", "unit", "source"],
++    ["geometry", s.geometry, "-", "user"],
++    ["L", String(s.L), "m", "user"],
++    ["cells", String(s.cells), "-", "user"],
++    ["U", String(s.U), "m/s", "user"],
++    ["nu", String(s.nu), "m^2/s", "user"],
++    ["deltaT", String(s.deltaT), "s", "user"],
++    ["endTime", String(s.endTime), "s", "user"],
++    ["writeInterval", String(s.writeInterval), "steps", "user"],
++    ["dx", fmt(dx), "m", "derived"],
++    ["Re", fmt((s.U * s.L) / s.nu, 4), "-", "derived: U L / nu"],
++    ["Co", fmt((s.U * s.deltaT) / dx, 3), "-", "derived: U dt / dx"],
++    ["Pe_cell", fmt((s.U * dx) / s.nu, 3), "-", "derived: U dx / nu"],
++  ];
++  return rows.map((r) => r.map((c) => (/[",]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(",")).join("\n");
++}
++
++function readme(s: CaseSpec, profile: (typeof PROFILES)[ProfileId], geo: (typeof GEOMETRIES)[GeometryId], issues: Issue[]): string {
++  const steps = Math.round(s.endTime / s.deltaT);
++  return `# ${s.name}
++
++Generated by the OpenFOAM Research Masterclass case generator.
++
++- **Target:** ${profile.label}
++- **Solver:** \`${profile.solver}\` (laminar, incompressible, PISO)
++- **Geometry:** ${geo.label}
++- **Cells:** ≈ ${cellCount(s).toLocaleString("en-US")} · **steps:** ${steps}
++- **Parallel:** ${s.parallel ? `${Math.round(s.nCores)} subdomains (scotch)` : "serial"}
++- **Static checks:** ${issues.length === 0 ? "no issues" : `${issues.filter((i) => i.severity === "fatal").length} blocking, ${issues.filter((i) => i.severity === "warning").length} warnings`}
++
++## Run
++
++\`\`\`bash
++source /usr/lib/openfoam/openfoam2312/etc/bashrc   # adjust to your install
++chmod +x Allrun Allclean
++./Allrun
++\`\`\`
++
++Open \`case.foam\` in ParaView. Read \`log.checkMesh\` first — it must report *Mesh OK*.
++
++## Files
++
++| path | role |
++| --- | --- |
++| \`system/blockMeshDict\` | ${geo.patches} |
++| \`system/controlDict\` | time control${s.profile === "esi-2312" ? " and function objects" : ""} |
++| \`system/fvSchemes\`, \`system/fvSolution\` | Euler + linearUpwind, PISO with 2 correctors |
++| \`constant/${s.profile === "esi-2312" ? "transportProperties" : "physicalProperties"}\` | ν = ${fmt(s.nu)} m²/s |
++| \`0/U\`, \`0/p\` | boundary conditions for this geometry |
++| \`PARAMETERS.csv\` | every input plus derived Re, Co, Pe |
++| \`VALIDATION_REPORT.md\` | the checks that ran before the ZIP was written |
++
++## Limits
++
++${geo.note}
++Derived quantities are estimates: Re and Co use the characteristic length and an assumed uniform cell size.
++Static checks do not prove convergence — always run checkMesh and watch the residuals.
++
++## References
++
++Ghia, Ghia & Shin (1982) for the cavity; Ferziger, Perić & Street (2020) for the numerical method;
++Roache (1994) for the grid-convergence index. See the course → References for full entries.
++`;
++}
++
++function validationReport(
++  s: CaseSpec,
++  profile: (typeof PROFILES)[ProfileId],
++  geo: (typeof GEOMETRIES)[GeometryId],
++  issues: Issue[],
++): string {
++  const dx = s.L / s.cells;
++  return `# Validation report — ${s.name}
++
++| item | value |
++| --- | --- |
++| Target | ${profile.label} |
++| Geometry | ${geo.label} |
++| Re = U L / ν | ${fmt((s.U * s.L) / s.nu, 4)} |
++| Co = U Δt / Δx | ${fmt((s.U * s.deltaT) / dx, 3)} |
++| Cell Péclet | ${fmt((s.U * dx) / s.nu, 3)} |
++| Blocking issues | ${issues.filter((i) => i.severity === "fatal").length} |
++| Warnings | ${issues.filter((i) => i.severity === "warning").length} |
++
++## Checks
++
++Stages A–F of the generator ran on this specification:
++
++- **A** inputs (finite, positive, integer where required)
++- **B** transport properties (\`ν > 0\`)
++- **C** derived regime (Re, Co, cell Péclet)
++- **D** profile/geometry capability, parallel subdomain count
++- **E** cross-file consistency (patch names come from the geometry)
++- **F** numerical readiness (steps, write interval)
++
++${issues.length === 0 ? "_No issues raised._" : issues.map((i) => `- **${i.stage} · ${i.severity}** — ${i.message}. ${i.fix}`).join("\n")}
++
++## Not covered
++
++Mesh quality (\`checkMesh\`), convergence, and physical validation are execution-time checks.
++Run \`./Allrun\` and inspect \`log.checkMesh\` and the residual plots before using any result.
++`;
++}
++
++function postprocessPy(geometry: string, slug: string): string {
++  return `#!/usr/bin/env python3
++"""Post-processing helper for "${slug}" (${geometry}).
++
++Reads every OpenFOAM '.dat' and '.xy' file under postProcessing/ into one
++pandas frame, so residual and probe histories are a one-liner away.
++"""
++from pathlib import Path
++
++import pandas as pd
++
++
++def histograms(root: Path = Path("postProcessing")) -> pd.DataFrame:
++    frames = []
++    for path in sorted(root.rglob("*.dat")) + sorted(root.rglob("*.xy")):
++        frame = pd.read_csv(path, sep=r"\\s+", comment="#", header=None)
++        frame["source"] = str(path.relative_to(root))
++        frames.append(frame)
++    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
++
++
++if __name__ == "__main__":
++    df = histograms()
++    print(df.tail() if not df.empty else "No postProcessing output yet — run ./Allrun first.")
++`;
++}
++
++/* ------------------------------------------------------------------ packaging */
++
++/** ZIP with a SHA-256 manifest, mirroring the download flow of the project lab. */
++export async function buildZip(build: CaseBuild): Promise<Blob> {
++  const JSZip = (await import("jszip")).default;
++  const zip = new JSZip();
++  const root = zip.folder(build.slug)!;
++  for (const file of build.files) {
++    root.file(file.path, file.content, { unixPermissions: /^(Allrun|Allclean)$/.test(file.path) ? 0o755 : 0o644 });
++  }
++  const lines: string[] = [];
++  for (const file of [...build.files].sort((a, b) => a.path.localeCompare(b.path))) {
++    lines.push(`${await sha256(file.content)}  ${file.path}`);
++  }
++  root.file("CHECKSUMS.sha256", `${lines.join("\n")}\n`, { unixPermissions: 0o644 });
++  return zip.generateAsync({ type: "blob", platform: "UNIX" });
++}
++
++async function sha256(text: string): Promise<string> {
++  const subtle = typeof crypto !== "undefined" ? crypto.subtle : undefined;
++  if (!subtle) return "unavailable (no WebCrypto in this context)";
++  // shortcut: WebCrypto needs a secure context; file:// previews fall back to the note above
++  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(text));
++  return Array.from(new Uint8Array(digest))
++    .map((b) => b.toString(16).padStart(2, "0"))
++    .join("");
++}
++
++/** Single bash script that recreates the case anywhere, like the project lab offers. */
++export function setupScript(build: CaseBuild): string {
++  let marker = "FOAM_EOF_CASE";
++  while (build.files.some((file) => file.content.includes(marker))) marker += "_X";
++  let s = `#!/bin/bash
++# Generated by OpenFOAM Research Masterclass — case generator
++# Recreates ${build.files.length} files in ./${build.slug}
++set -e
++CASE="\${1:-${build.slug}}"
++mkdir -p "$CASE" && cd "$CASE"
++`;
++  for (const file of build.files) {
++    const dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
++    if (dir) s += `mkdir -p "${dir}"\n`;
++    s += `cat > "${file.path}" <<'${marker}'\n${file.content.replace(/\n$/, "")}\n${marker}\n`;
++  }
++  s += `chmod +x Allrun Allclean 2>/dev/null || true
++echo "Case created in $(pwd). Source your OpenFOAM bashrc, then ./Allrun"
++`;
++  return s;
++}
+diff --git a/src/pages/Generator.tsx b/src/pages/Generator.tsx
+new file mode 100644
+index 0000000..b19cff2
+--- /dev/null
++++ b/src/pages/Generator.tsx
+@@ -0,0 +1,352 @@
++import { useMemo, useState } from "react";
++import { Callout, Card, CodeBlock, Eyebrow, H2, PageHead, Pill, cx } from "../components/ui";
++import { download, useLocalState } from "../lib/hooks";
++import {
++  GEOMETRIES,
++  PROFILES,
++  buildCase,
++  buildZip,
++  canExport,
++  defaultSpec,
++  derived,
++  setupScript,
++  validate,
++  type CaseSpec,
++  type GeometryId,
++  type ProfileId,
++} from "../lib/casegen";
++
++const PROFILE_IDS: ProfileId[] = ["esi-2312", "foundation-14"];
++const GEOMETRY_IDS: GeometryId[] = ["lid-driven-cavity", "planar-channel", "backward-facing-step", "cylinder-wake"];
++
++function Num({
++  label,
++  unit,
++  value,
++  onChange,
++  int,
++  hint,
++}: {
++  label: string;
++  unit?: string;
++  value: number;
++  onChange: (v: number) => void;
++  int?: boolean;
++  hint?: string;
++}) {
++  const [txt, setTxt] = useState(String(value));
++  return (
++    <label className="block">
++      <span className="flex items-baseline justify-between gap-2 text-[13px] text-mute">
++        <span>
++          {label} {unit && <span className="text-faint">[{unit}]</span>}
++        </span>
++      </span>
++      <input
++        type="text"
++        inputMode="decimal"
++        value={txt}
++        onChange={(e) => {
++          setTxt(e.target.value);
++          const v = parseFloat(e.target.value);
++          if (Number.isFinite(v)) onChange(int ? Math.round(v) : v);
++        }}
++        onBlur={() => setTxt(String(value))}
++        className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-right font-mono text-[13px] text-ink outline-none focus:border-accent"
++      />
++      {hint && <span className="mt-1 block text-[11px] text-faint">{hint}</span>}
++    </label>
++  );
++}
++
++function Segmented<T extends string>({
++  options,
++  value,
++  onChange,
++}: {
++  options: { id: T; label: string; sub?: string }[];
++  value: T;
++  onChange: (v: T) => void;
++}) {
++  return (
++    <div className="grid gap-2 sm:grid-cols-2">
++      {options.map((o) => (
++        <button
++          key={o.id}
++          onClick={() => onChange(o.id)}
++          className={cx(
++            "rounded-xl border px-4 py-3 text-left transition",
++            value === o.id ? "border-accent bg-accent-soft" : "border-line bg-white hover:border-ink/30",
++          )}
++        >
++          <div className={cx("text-[13.5px] font-medium", value === o.id ? "text-accent" : "text-ink")}>{o.label}</div>
++          {o.sub && <div className="mt-0.5 text-[11.5px] leading-snug text-faint">{o.sub}</div>}
++        </button>
++      ))}
++    </div>
++  );
++}
++
++const Out = ({ k, v, note, warn }: { k: string; v: string; note?: string; warn?: boolean }) => (
++  <div className="border-t border-line py-2 text-[13px]">
++    <div className="flex items-baseline justify-between gap-4">
++      <span className="text-mute">{k}</span>
++      <span className={cx("font-mono", warn ? "text-warm" : "text-ink")}>{v}</span>
++    </div>
++    {note && <div className={cx("mt-0.5 text-[11px]", warn ? "text-warm" : "text-faint")}>{note}</div>}
++  </div>
++);
++
++export default function Generator() {
++  const [spec, setSpec] = useLocalState<CaseSpec>("casegen:spec", defaultSpec);
++  const [selected, setSelected] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
++
++  const set = <K extends keyof CaseSpec>(key: K, value: CaseSpec[K]) => setSpec((p) => ({ ...p, [key]: value }));
++
++  const issues = useMemo(() => validate(spec), [spec]);
++  const rows = useMemo(() => derived(spec), [spec]);
++  const build = useMemo(() => buildCase(spec), [spec]);
++  const blocked = !canExport(spec);
++  const current = build.files.find((x) => x.path === selected) ?? build.files[0];
++  const geo = GEOMETRIES[spec.geometry];
++  const profile = PROFILES[spec.profile];
++  const fatal = issues.filter((i) => i.severity === "fatal");
++  const warns = issues.filter((i) => i.severity === "warning");
++
++  const zip = async () => {
++    setBusy(true);
++    setMsg(null);
++    try {
++      download(`${build.slug}.zip`, await buildZip(build));
++      setMsg({ ok: true, text: `Downloaded ${build.files.length + 1} files with a SHA-256 manifest.` });
++    } catch {
++      setMsg({ ok: false, text: "Packaging failed in this browser — use the setup script instead." });
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  return (
++    <div className="fade-in">
++      <PageHead
++        eyebrow="Case generator"
++        title="Describe the case. Get a validated, runnable OpenFOAM project."
++        sub="The standalone generator from the OpenFOAM case-generator tool, rebuilt in this course's style. Choose a distribution profile and one of four canonical geometries; static checks A–F run as you type and block the export when something is physically impossible."
++      />
++
++      <Callout>
++        <b className="font-medium">Generator or project lab?</b> The lab's eleven projects teach a specific workflow with
++        curated physics. This generator is the free-form tool: any of the four canonical geometries, either distribution
++        layout, your numbers — for a quick parameter study or a starting point you will edit by hand.
++        <br />
++        <span className="text-[12.5px] opacity-80">
++          Ported from the standalone tool:{" "}
++          <a
++            className="underline underline-offset-2"
++            href="https://github.com/x7z9/openfoam-case-generator"
++            target="_blank"
++            rel="noreferrer"
++          >
++            github.com/x7z9/openfoam-case-generator
++          </a>
++        </span>
++      </Callout>
++
++      <div className="mt-10 grid gap-6 lg:grid-cols-[1.35fr_1fr]">
++        <Card className="p-6">
++          <h2 className="text-[1.2rem] text-ink">1 · Distribution profile</h2>
++          <p className="mb-4 mt-1 text-[12.5px] text-faint">{profile.constants}</p>
++          <Segmented
++            value={spec.profile}
++            onChange={(v) => set("profile", v)}
++            options={PROFILE_IDS.map((id) => ({
++              id,
++              label: PROFILES[id].label,
++              sub: `solver ${PROFILES[id].solver} · ${PROFILES[id].post}`,
++            }))}
++          />
++
++          <h2 className="mt-8 text-[1.2rem] text-ink">2 · Geometry</h2>
++          <p className="mb-4 mt-1 text-[12.5px] text-faint">Mesh, patches and boundary conditions are generated together.</p>
++          <Segmented
++            value={spec.geometry}
++            onChange={(v) => set("geometry", v)}
++            options={GEOMETRY_IDS.map((id) => ({ id, label: GEOMETRIES[id].label, sub: GEOMETRIES[id].hint }))}
++          />
++
++          <h2 className="mt-8 text-[1.2rem] text-ink">3 · Parameters</h2>
++          <p className="mb-4 mt-1 text-[12.5px] text-faint">
++            {geo.patches} · {geo.lengthLabel.toLowerCase()} sets the whole mesh scale.
++          </p>
++          <div className="grid gap-4 sm:grid-cols-2">
++            <label className="block sm:col-span-2">
++              <span className="text-[13px] text-mute">Case name</span>
++              <input
++                type="text"
++                value={spec.name}
++                onChange={(e) => set("name", e.target.value)}
++                className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-[13px] text-ink outline-none focus:border-accent"
++              />
++            </label>
++            <Num label={geo.lengthLabel} unit="m" value={spec.L} onChange={(v) => set("L", v)} />
++            <Num label="Cells across length" value={spec.cells} onChange={(v) => set("cells", v)} int hint="power of two: 32–128" />
++            <Num label="Velocity U" unit="m/s" value={spec.U} onChange={(v) => set("U", v)} />
++            <Num label="Kinematic viscosity ν" unit="m²/s" value={spec.nu} onChange={(v) => set("nu", v)} hint="air 1.5e-5 · water 1e-6" />
++            <Num label="Time step Δt" unit="s" value={spec.deltaT} onChange={(v) => set("deltaT", v)} />
++            <Num label="End time" unit="s" value={spec.endTime} onChange={(v) => set("endTime", v)} />
++            <Num label="Write interval" unit="steps" value={spec.writeInterval} onChange={(v) => set("writeInterval", v)} int />
++            {spec.parallel ? (
++              <Num label="Subdomains (cores)" value={spec.nCores} onChange={(v) => set("nCores", v)} int />
++            ) : (
++              <div />
++            )}
++          </div>
++
++          <h2 className="mt-8 text-[1.2rem] text-ink">4 · Output options</h2>
++          <div className="mt-3 space-y-2 text-[13.5px] text-mute">
++            {[
++              ["residuals", "Residual history function object"],
++              ["probes", "Point probes at the geometry's measuring station"],
++              ["python", "Python post-processing scaffold (pandas)"],
++              ["parallel", "decomposePar + MPI Allrun (adds system/decomposeParDict)"],
++            ].map(([key, label]) => {
++              const on = Boolean(spec[key as "residuals" | "probes" | "python" | "parallel"]);
++              return (
++                <label key={key} className="flex cursor-pointer items-center gap-2.5">
++                  <input
++                    type="checkbox"
++                    checked={on}
++                    onChange={(e) => set(key as "residuals" | "probes" | "python" | "parallel", e.target.checked)}
++                  />
++                  <span>{label}</span>
++                </label>
++              );
++            })}
++          </div>
++          <button
++            onClick={() => setSpec(defaultSpec)}
++            className="mt-6 rounded-full border border-line bg-white px-4 py-1.5 text-[12.5px] text-mute transition hover:border-ink hover:text-ink"
++          >
++            Reset to defaults
++          </button>
++        </Card>
++
++        <div className="space-y-6">
++          <Card className="p-6">
++            <div className="flex items-center justify-between">
++              <h2 className="text-[1.2rem] text-ink">Derived quantities</h2>
++              <Pill tone="accent">{profile.label}</Pill>
++            </div>
++            <p className="mb-3 mt-1 text-[12.5px] text-faint">Recomputed on every keystroke — same formulas as the calculators.</p>
++            <div>{rows.map((r) => <Out key={r.label} k={r.label} v={r.value} note={r.note} warn={r.warn} />)}</div>
++          </Card>
++
++          <Card className="p-6">
++            <div className="flex items-center justify-between">
++              <h2 className="text-[1.2rem] text-ink">Static checks A–F</h2>
++              {blocked ? <Pill tone="warm">blocked</Pill> : <Pill tone="accent">passing</Pill>}
++            </div>
++            <p className="mb-3 mt-1 text-[12.5px] text-faint">
++              {blocked
++                ? `${fatal.length} blocking issue${fatal.length === 1 ? "" : "s"} — the export stays disabled.`
++                : warns.length
++                  ? `Nothing blocking. ${warns.length} warning${warns.length === 1 ? "" : "s"} worth reading.`
++                  : "Nothing blocking, no warnings."}
++            </p>
++            <div className="space-y-2">
++              {issues.length === 0 && <p className="text-[13px] text-mute">All six stages passed.</p>}
++              {issues.map((i, n) => (
++                <div key={`${i.stage}-${n}`} className={cx("rounded-lg border px-3 py-2 text-[12.5px]", i.severity === "fatal" ? "border-warm/25 bg-warm-soft" : "border-line bg-[#fbfbf8]")}>
++                  <div className="flex items-center gap-2">
++                    <span className="font-mono text-[10.5px] text-faint">stage {i.stage}</span>
++                    <span className={cx("text-[10.5px] font-medium uppercase tracking-[0.1em]", i.severity === "fatal" ? "text-warm" : "text-accent")}>{i.severity}</span>
++                  </div>
++                  <div className="mt-1 text-ink">{i.message}</div>
++                  <div className="mt-0.5 text-mute">{i.fix}</div>
++                </div>
++              ))}
++            </div>
++          </Card>
++        </div>
++      </div>
++
++      <H2>Generated case files</H2>
++      <p className="-mt-2 mb-5 max-w-2xl text-[14px] leading-relaxed text-mute">
++        {build.files.length} files, {build.files.reduce((n, x) => n + x.content.split("\n").length, 0)} lines. Pick a path
++        to inspect it; everything is written by deterministic templates, so what you see is exactly what the ZIP contains.
++      </p>
++
++      <div className="mb-5 flex flex-wrap items-center gap-3">
++        <button
++          onClick={zip}
++          disabled={blocked || busy}
++          className="rounded-full bg-ink px-5 py-2 text-[13px] font-medium text-white transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
++        >
++          {busy ? "Packaging…" : "Download case (.zip)"}
++        </button>
++        <button
++          onClick={() => download(`create_${build.slug}.sh`, setupScript(build))}
++          disabled={blocked}
++          className="rounded-full border border-line bg-white px-5 py-2 text-[13px] font-medium text-ink transition hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
++        >
++          Download setup script (.sh)
++        </button>
++        {msg && <span className={cx("text-[12.5px]", msg.ok ? "text-accent" : "text-warm")}>{msg.text}</span>}
++      </div>
++
++      {blocked && (
++        <Callout tone="warm">
++          The export is disabled while a blocking check fails: {fatal.map((f) => f.message).join("; ")}. Fix those fields
++          in the panel above — warnings never block a download.
++        </Callout>
++      )}
++
++      <div className="mt-6 grid gap-4 lg:grid-cols-[16rem_1fr]">
++        <div className="scroll-thin max-h-[26rem] overflow-y-auto rounded-xl border border-line bg-white p-2">
++          {build.files.map((file) => (
++            <button
++              key={file.path}
++              onClick={() => setSelected(file.path)}
++              className={cx(
++                "block w-full truncate rounded-md px-2.5 py-1.5 text-left font-mono text-[11.5px] transition",
++                current.path === file.path ? "bg-ink text-white" : "text-mute hover:bg-[#f1f1ec] hover:text-ink",
++              )}
++            >
++              {file.path}
++            </button>
++          ))}
++        </div>
++        <CodeBlock text={current.content} title={current.path} maxH="26rem" />
++      </div>
++
++      <H2>What the checks cannot tell you</H2>
++      <div className="grid gap-6 md:grid-cols-2">
++        <div className="prose-body">
++          <p>
++            A green panel means the specification is self-consistent: finite positive inputs, a plausible Courant number,
++            matching patch names, a run long enough to write output. It says nothing about mesh quality, convergence or
++            whether your chosen Reynolds number is inside the range of the template.
++          </p>
++          <p>
++            After downloading, run <code>checkMesh</code> and read <code>log.checkMesh</code>: it must end with{" "}
++            <em>Mesh OK</em>. Then watch residuals fall by four orders of magnitude, and compare one quantity against a
++            benchmark or an analytical limit before trusting the rest.
++          </p>
++        </div>
++        <div className="rounded-xl border border-line bg-white p-5">
++          <div className="mb-2 flex items-center gap-2">
++            <Eyebrow>This geometry</Eyebrow>
++          </div>
++          <p className="text-[13.5px] leading-relaxed text-mute">{geo.note}</p>
++          <div className="mt-4 border-t border-line pt-3 text-[12px] text-faint">
++            Patches: <span className="font-mono text-mute">{geo.patches}</span>
++            <br />
++            Estimated cells: <span className="font-mono text-mute">{rows.find((r) => r.label === "Approximate cells")?.value ?? "–"}</span>
++          </div>
++        </div>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/pages/Home.tsx b/src/pages/Home.tsx
+index 6671048..53871cc 100644
+--- a/src/pages/Home.tsx
++++ b/src/pages/Home.tsx
+@@ -30,6 +30,9 @@ export default function Home() {
+           <a href="#/curriculum" className="rounded-full border border-line bg-white px-6 py-3 text-[14px] font-medium text-ink transition hover:border-ink">
+             Browse the curriculum
+           </a>
++          <a href="#/generator" className="rounded-full border border-line bg-white px-6 py-3 text-[14px] font-medium text-ink transition hover:border-ink">
++            Generate a case →
++          </a>
+         </div>
+       </section>
+ 
+@@ -48,7 +51,7 @@ export default function Home() {
+           {[
+             ["Learn", "13 modules, each with derivations, OpenFOAM implementation excerpts, exercises and primary references — from finite volumes to neural operators."],
+             ["Configure", "Enter physical and numerical parameters. Derived quantities (Re, y⁺, Δt, cell counts, growth ratios) update instantly with warnings when a choice is unsafe."],
+-            ["Generate & run", "Download the full case: blockMeshDict, fields, fvSchemes/fvSolution, function objects, Allrun/Allclean and Python post-processing, plus an STL where relevant."],
++            ["Generate & run", "Download the full case: blockMeshDict, fields, fvSchemes/fvSolution, function objects, Allrun/Allclean and Python post-processing, plus an STL where relevant. The case generator does the same for your own geometry and fluid."],
+           ].map(([t, d], i) => (
+             <div key={t}>
+               <div className="mb-3 font-mono text-[12px] text-faint">0{i + 1}</div>
+-- 
+2.39.5
+
