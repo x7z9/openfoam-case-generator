@@ -17,17 +17,50 @@
     border-color: hsl(var(--border));
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
-    background-color: hsl(var(--background));
-    color: hsl(var(--foreground));
-    font-family: Inter, system-ui, sans-serif;
+    background-color: #fbfbf9;
+    color: #12161c;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
     font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
+    line-height: 1.65;
+  }
+
+  h1, h2, h3 {
+    font-family: Fraunces, Georgia, serif;
+    letter-spacing: -0.015em;
+    font-weight: 500;
+  }
+
+  ::selection {
+    background: #cfe6e6;
   }
 
   code, pre, .mono {
     font-family: "JetBrains Mono", "Fira Code", monospace;
   }
+
+  .prose-body p { margin: 0 0 1rem; color: #2b323c; }
+  .prose-body ul { margin: 0 0 1rem; padding-left: 1.1rem; list-style: none; }
+  .prose-body li { position: relative; margin: .35rem 0; color: #2b323c; }
+  .prose-body li::before { content: ""; position: absolute; left: -1rem; top: .75em; width: 5px; height: 5px; border-radius: 99px; background: #0b5d63; opacity: .7; }
+  .prose-body code, code.inline { font-family: "JetBrains Mono", monospace; font-size: .86em; background: #f1f1ec; padding: .12em .4em; border-radius: 6px; }
+
+  .katex { font-size: 1.04em; }
+  .katex-display { margin: .4rem 0; overflow-x: auto; overflow-y: hidden; }
+
+  .scroll-thin::-webkit-scrollbar { height: 8px; width: 8px; }
+  .scroll-thin::-webkit-scrollbar-thumb { background: #cfcfc7; border-radius: 8px; }
+
+  .fade-in { animation: fade .35s ease both; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  input[type="number"] { font-family: "JetBrains Mono", monospace; }
+  input[type="number"]:focus { outline: none; border-color: #0b5d63; box-shadow: 0 0 0 3px rgba(11,93,99,.12); }
 
   .status-verified {
     background-color: #f0fdf4;

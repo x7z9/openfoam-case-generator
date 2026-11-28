@@ -7,10 +7,21 @@ const config: Config = {
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./lib/**/*.{js,ts,jsx,tsx,mdx}",
+    "./data/**/*.{ts,tsx}",
+    "./projects/**/*.{ts,tsx}",
   ],
   theme: {
     extend: {
       colors: {
+        // --- course palette (editorial paper / ink / teal) ---
+        paper: "#fbfbf9",
+        ink: "#12161c",
+        mute: "#5f6875",
+        faint: "#98a0ab",
+        line: "#e7e6e0",
+        warm: { DEFAULT: "#b4532a", soft: "#fbf0ea" },
+        code: "#11161d",
+        // --- legacy shadcn-style tokens, kept for the studio pages ---
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
@@ -21,6 +32,21 @@ const config: Config = {
           foreground: "hsl(var(--muted-foreground))",
         },
         // Scientific computing palette - calm, precise, professional
+        // Legacy ramps re-pointed at the course palette: the studio pages were
+        // written against blue-*/gray-* before the merge.
+        blue: {
+          50: "#eef6f6",
+          100: "#d7eaea",
+          200: "#b0d5d6",
+          300: "#7fb9bb",
+          400: "#4c9a9d",
+          500: "#1f7c81",
+          600: "#0b5d63",
+          700: "#084a4f",
+          800: "#063b3f",
+          900: "#052f33",
+          950: "#021a1c",
+        },
         navy: {
           50: "#f0f4ff",
           100: "#dbe4ff",
@@ -35,7 +61,7 @@ const config: Config = {
           950: "#080f20",
         },
         graphite: {
-          50: "#f8f9fa",
+          50: "#fbfbf9",
           100: "#f1f3f5",
           200: "#e9ecef",
           300: "#dee2e6",
@@ -48,9 +74,10 @@ const config: Config = {
           950: "#0d0f10",
         },
         accent: {
-          DEFAULT: "#2563eb",
-          light: "#3b82f6",
-          dark: "#1d4ed8",
+          DEFAULT: "#0b5d63",
+          soft: "#e8f2f2",
+          light: "#12767d",
+          dark: "#084a4f",
         },
         success: "#16a34a",
         warning: "#d97706",
@@ -58,8 +85,9 @@ const config: Config = {
         info: "#0284c7",
       },
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "Fira Code", "monospace"],
+        sans: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
+        serif: ["Fraunces", "Georgia", "Cambria", "serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"],
         display: ["Inter", "system-ui", "sans-serif"],
       },
       fontSize: {

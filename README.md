@@ -1,148 +1,136 @@
-# OpenFOAM Research Project Generator
+# OpenFOAM Research Masterclass — one site, course + tool
 
-A deterministic, browser-local generator for reproducible OpenFOAM / CalculiX research projects.
-Pick a version-specific profile, describe the physics, and download a complete case (dictionaries,
-mesh dictionaries, run/clean scripts, parameter register, validation report) as a checksummed ZIP.
+A full-stack Next.js application that merges the two earlier repositories:
 
-No AI runtime, no solver in the cloud, no uploads: every draft lives in your browser's IndexedDB.
+| Repo | What it brought |
+| --- | --- |
+| [OpenFOAM-Research-Masterclass](https://github.com/x7z9/OpenFOAM-Research-Masterclass) | The course: overview, eight-module curriculum, eleven curated projects with parametric case generation, open-source toolchain, equation handbook, calculators, references — plus the editorial design system (paper/ink/teal, Fraunces + Inter + JetBrains Mono). |
+| [openfoam-case-generator](https://github.com/x7z9/openfoam-case-generator) | The engine and the studio: deterministic case compiler, validator, hardened ZIP packager, project schema, the wizard, and the free-form case generator now served by an API. |
 
-- **Live app:** https://openfoam-case-generator.vercel.app
-- **Bundled specs:** [`docs/specs/`](docs/specs)
-- **License:** [MIT](LICENSE)
+The result is **one application, one design language, one deployment**: every section is a route, the generator is a real server endpoint, and nothing is embedded in an iframe.
 
----
+## Sections
 
-## What it actually does
+| Route | Section |
+| --- | --- |
+| `/` | Overview |
+| `/curriculum`, `/curriculum/[module]` | Eight modules: derivations, dictionary excerpts, exercises, references |
+| `/projects`, `/projects/[project]` | Eleven curated projects; each generates a complete case, previewable and downloadable |
+| `/generator` | **Case generator** — free-form: two distribution profiles × four canonical geometries, checks A–F, server-built ZIP |
+| `/tools`, `/handbook`, `/calculators`, `/references` | Toolchain, equations, calculators, bibliography |
+| `/studio`, `/studio/new` | Project wizard (physics → parameters → validation → export) |
+| `/templates`, `/docs`, `/settings` | Template catalogue, documentation, local drafts |
+| `/api/generate`, `/api/validate` | Server endpoints |
 
-| Stage | Where | What happens |
-| --- | --- | --- |
-| Wizard | `apps/web/app/projects/new/page.tsx` | 5-step editor (identity/profile → geometry → fluid & numerics → post-processing/ML → export) with a live validation inspector, per-file preview, copy/download |
-| Import | `apps/web/app/settings/page.tsx` + `lib/store/project-store.ts` | Draft list, JSON export/import (schema-validated, 1 MB cap), file picker, set-active |
-| Validation | `apps/web/lib/engine/validator/validation-engine.ts` | Stages A–F (inputs, physics, dimensions, version capability, cross-file, numerics) run on every edit; fatal **and** error severities block generation |
-| Compilation | `apps/web/lib/engine/case-compiler.ts` | Deterministic `ProjectSpec → files`; distinct file layouts and commands per OpenFOAM profile |
-| Serialization | `apps/web/lib/engine/ast/foam-ast.ts` | Typed OpenFOAM AST with injection defence (no raw string concatenation of user input) |
-| Packaging | `apps/web/lib/engine/packager/zip-builder.ts` | Path-safe ZIP with `CHECKSUMS.sha256`, file/size caps, duplicate detection |
-| API | `apps/web/app/api/validate/route.ts` | Optional server-side validation of a `ProjectSpec` JSON body (1 MB cap, zod-validated) |
+## The generator is the full-stack part
 
-### Supported profiles and templates
+```
+Browser (checks A–F as you type, live derived quantities)
+   │  POST /api/generate  { CaseSpec }            ← strict zod schema, 8 kB cap, 20 req/min
+   ▼
+Route handler
+   ├─ re-validates with the same engine (blocking vs warning)
+   ├─ builds every dictionary (blockMeshDict, controlDict, fields, fvSchemes/fvSolution, Allrun …)
+   └─ packs with the hardened ZIP writer (path validation, executable bits, SHA-256 manifest)
+   ▼
+application/zip, Content-Disposition: "<slug>.zip", Cache-Control: no-store
+```
 
-| Profile | Solver command | Post-processing | Notes |
-| --- | --- | --- | --- |
-| `foundation-14` (OpenFOAM Foundation v14) | `foamRun` | `foamPostProcess`, function objects in `system/functions` | Modern modular solver syntax |
-| `opencfd-2606` (OpenCFD / ESI v2606) | `icoFoam` | `postProcess`, functions inside `controlDict` | Legacy-compatible layout |
-| `calculix-2.21` | `ccx` | — | FEA deck (`.inp`), not an OpenFOAM case |
-| preCICE 3.1.2 | `precice-config.xml` | — | Partitioned FSI, explicitly experimental |
+If the network is unavailable the page falls back to the **same** packer in the browser, so a static deployment still exports cases.
 
-Templates: lid-driven cavity (Ghia et al. 1982), Hagen–Poiseuille starter channel, backward-facing
-step, cylinder wake, CalculiX linear-static cantilever, preCICE flap.
-
-Serial runs execute `blockMesh` → `checkMesh` → solver. Ticking parallel in a `ProjectSpec` adds
-`system/decomposeParDict` and an `mpirun`-based `Allrun` (with `reconstructPar`).
-
-Every generated project contains `README.md`, `PROJECT_MANIFEST.json`, `PARAMETERS.csv`,
-`VALIDATION_REPORT.md`, `EQUATIONS_AND_ASSUMPTIONS.md`, `RESEARCH_VALIDATION_PLAN.md`,
-`SOURCES_AND_REFERENCES.md`, fail-fast `scripts/Allrun` / `scripts/Allclean`, and optional
-`analysis/` (Python) and `ml/` (scikit-learn) scaffolds.
-
-## Quick start
+## Development
 
 ```bash
-cd openfoam-generator/apps/web
+cd openfoam-generator
 npm ci
-npm run dev          # http://localhost:3000
+npm run dev      --workspace @openfoam-gen/web     # http://localhost:3000
+npm run build    --workspace @openfoam-gen/web
+npm test         --workspace @openfoam-gen/web     # 115 unit + UI + attack tests
+npm run lint     --workspace @openfoam-gen/web
+npm run test:e2e --workspace @openfoam-gen/web     # Playwright (browser download needed)
 ```
 
-Then open **New Project**, keep the defaults (`foundation-14`, lid-driven cavity), and press
-**Download Project ZIP** on step 5.
-
-Run the result locally:
+Live attack probe against a running server:
 
 ```bash
-unzip lid-driven-cavity-study-*.zip && cd lid-driven-cavity-study-*
-chmod +x scripts/Allrun scripts/Allclean
-./scripts/Allrun      # requires a sourced OpenFOAM foundation-14 environment
-less logs/checkMesh.log logs/foamRun.log
+npm run start --workspace @openfoam-gen/web -- -p 3200 &
+node apps/web/scripts/security-probe.mjs http://127.0.0.1:3200
 ```
 
-## Quality gates
+## What is tested
+
+- **115 vitest cases** — engine (62), case generator (27+), API attack suite (16), UI bots (10) driven through Testing Library in jsdom.
+- **Live probe** — headers, CSP, path traversal, method handling, content-type enforcement, oversized/chunked bodies, prototype pollution, control characters, header injection, rate limiting, ZIP integrity, reflection, sitemap.
+- **Playwright** — routes, headers, navigation without reloads, mobile menu, generator validation → server download, project lab, calculators, wizard export.
+- CI runs typecheck, lint, tests, build, the probe and the browser suite on every push.
+
+See [SECURITY.md](SECURITY.md) for the threat model and the known-advisory position.
+
+## Design system
+
+One palette, defined in `tailwind.config.ts` and `app/globals.css`:
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `paper` | `#fbfbf9` | page background |
+| `ink` | `#12161c` | primary text |
+| `mute`, `faint` | `#5f6875`, `#98a0ab` | secondary/tertiary text |
+| `line` | `#e7e6e0` | hairline borders |
+| `accent`, `accent-soft` | `#0b5d63`, `#e8f2f2` | links, active states |
+| `warm`, `warm-soft` | `#b4532a`, `#fbf0ea` | warnings, blocking findings |
+| `code` | `#11161d` | code surfaces |
+
+Fraunces for headings, Inter for body, JetBrains Mono for dictionaries. The studio pages were written against `blue-*`/`gray-*`; those ramps are re-pointed at the same palette so the whole site reads as one product.
+
+## Deployment
+
+### GitHub Pages
+
+The site publishes as a fully static export. GitHub Pages cannot run Node, so the two
+API route handlers are parked during the build (`scripts/build-static.mjs`) and the
+generator falls back to packing cases in the browser with **the same** hardened writer
+the API uses — same files, same checksums, same archive layout.
 
 ```bash
 cd openfoam-generator/apps/web
-npx tsc --noEmit     # typecheck
-npm run lint         # eslint (next/core-web-vitals)
-npm test             # vitest: core + adversarial security suite
-npm run build        # production build
-npm run test:e2e     # playwright smoke (needs a prior build)
+NEXT_PUBLIC_BASE_PATH=/openfoam-case-generator \
+NEXT_PUBLIC_SITE_URL=https://x7z9.github.io/openfoam-case-generator \
+npm run build:static                      # → out/
+node scripts/static-probe.mjs out /openfoam-case-generator
 ```
 
-Three suites run in `npm test` (62 tests):
+Two workflows publish that tree; pick one (both are on by default):
 
-- `tests/unit/core.test.ts` — happy paths: profiles, templates, ZIP security, API route.
-- `tests/unit/attack.test.ts` — adversarial: API fuzzing (prototype pollution, oversized bodies, type
-  confusion), validation bypass attempts (negative/NaN/zero geometry, unknown units, non-positive
-  viscosity), dictionary injection, ZIP traversal variants, mesh degeneracy, patch/BC cross-checks,
-  non-finite value leaks, and artifact integrity (`bash -n`, `ast.parse`, JSON, checksum paths).
-- `tests/unit/schema.test.ts` — the import/API trust boundary.
+| Workflow | Needs | Repository setting |
+| --- | --- | --- |
+| `pages.yml` — artifact + `deploy-pages` | `pages: write` on the installation | Settings → Pages → Source: **GitHub Actions** |
+| `pages-branch.yml` — force-push to `gh-pages` | `contents: write` only | Settings → Pages → Source: **Deploy from a branch** → `gh-pages` / (root) |
 
-Keep `attack.test.ts` adversarial; happy paths belong in `core.test.ts`.
+`pages.yml` checks the Pages configuration first and skips the deploy with a notice
+until the source is set, so a push never turns red because of a missing repository
+setting. The static bot runs in both workflows: it serves the export the way Pages does
+(at the repo subpath, `index.html` per directory, `404.html` for unknown paths) and
+fails if any page, chunk, icon or stylesheet escapes the base path.
 
-CI (`.github/workflows/ci.yml`) runs typecheck → lint → unit tests → build, then a Playwright smoke
-job, on every push and pull request.
+Static hosting cannot send security headers; the export carries the same policy as a
+`<meta http-equiv="Content-Security-Policy">` tag (all directives except
+`frame-ancestors`, which has no meta equivalent).
 
-## Security model
+### Vercel / container
 
-- **Trust boundary:** everything from JSON import or the API body is validated by
-  `lib/domain/project-schema.ts` (zod) before it reaches the compiler — the same schema serves the
-  browser importer and `/api/validate`.
-- **No string concatenation of user input into OpenFOAM dictionaries.** Words, keys, numbers and
-  include paths are asserted/sanitized in `foam-ast.ts`; generated docs strip characters that could
-  break a heading, shell script, or Python docstring.
-- **ZIP paths** reject absolute paths, drive letters, `..`, empty/`.` segments, control characters and
-  Windows device names; total input is capped (500 files / 8 MB).
-- **Headers:** strict CSP (no `unsafe-eval` in production), `X-Frame-Options: DENY`,
-  `nosniff`, HSTS, restrictive `Permissions-Policy` — see `apps/web/next.config.ts`.
-- **Payload caps:** `/api/validate` returns `413` above 1 MB instead of attempting to parse it.
+Connect the repo with root directory `openfoam-generator/apps/web`. The API routes run as
+Node functions (`maxDuration` 15 s) and `next start` serves the same pages with the
+header-based CSP. Set `NEXT_PUBLIC_SITE_URL` so metadata, sitemap and robots use your
+domain.
 
-Found a security issue? Please open a private security advisory rather than a public issue.
+## Accuracy and scope
 
-## Repository layout
+- Target **OpenFOAM-ESI v2312**; the Foundation **v14** layout is generated as an alternative profile (`foamRun`, `physicalProperties`, `momentumTransport`, `system/functions`).
+- Static checks are self-consistency checks. They never replace `checkMesh`, residual monitoring or a benchmark comparison.
+- No solver runs in the browser or on the server: cases are files, not results.
 
-```
-.
-├── .github/workflows/ci.yml      # typecheck, lint, test, build, e2e
-├── docs/specs/                   # the original build prompts (design intent)
-└── openfoam-generator/
-    ├── apps/web/                 # Next.js 15 app (the only app today)
-    │   ├── app/                  # routes: landing, wizard, templates, docs, settings, /api/validate
-    │   ├── lib/                  # domain types, schema, physics, compiler, templates, store
-    │   └── tests/                # vitest unit + adversarial suites, playwright e2e
-    ├── package.json              # npm workspaces + turbo
-    └── turbo.json
-```
+OpenFOAM® is a registered trademark of OpenCFD Ltd (ESI Group). This is an independent educational resource, not affiliated with or endorsed by OpenCFD or the OpenFOAM Foundation.
 
-## Known limitations
+## License
 
-- Static checks only. Nothing here proves your case converges; `scripts/Allrun` runs `checkMesh` and
-  the solver locally and you must read the logs.
-- 2D templates use a one-cell Z direction with `empty` patches. The "Hagen–Poiseuille" starter is a
-  planar channel; use a wedge + `snappyHexMesh` for a truly circular pipe (noted in
-  `ANALYTICAL_BENCHMARK.json`).
-- Turbulence models are registered in the profile matrix but the wizard currently exposes laminar
-  incompressible flow only.
-- FSI is marked experimental: exact preCICE / adapter / OpenFOAM version alignment is on you.
-- Generated checksums use SHA-256 via WebCrypto; outside a secure context the builder falls back to a
-  weak hash and labels it `weak-…`. Extracted projects verify with `sha256sum -c CHECKSUMS.sha256`.
-- `npm audit` reports two advisories inside Next.js's bundled PostCSS (`GHSA-qx2v-qp2m-jg93` and
-  friends). They affect CSS processing at build time, not request handling; the fix ships with
-  Next 16, which also removes `next lint`, so the upgrade is deferred deliberately.
-- The wizard exposes CFD inputs only; imported FEA/FSI drafts compile through the API/compiler and
-  export path but their geometry is fixed by the template.
-
-## Contributing
-
-Read [`AGENTS.md`](AGENTS.md) (this repo's working agreement: smallest complete change, reuse what
-exists, finish the callers/tests your change touches). Then:
-
-1. `cd openfoam-generator/apps/web && npm ci`
-2. Make the change; add or extend a test in `tests/unit/`.
-3. Run the quality gates above before opening a PR.
+MIT — see [LICENSE](LICENSE).

@@ -22,7 +22,7 @@ export default function HomePage() {
               <Link href="/templates" className="text-sm text-gray-600 hover:text-gray-900 transition-colors">Templates</Link>
               <Link href="/docs" className="text-sm text-gray-600 hover:text-gray-900 transition-colors">Docs</Link>
               <Link
-                href="/projects/new"
+                href="/studio/new"
                 className="inline-flex items-center rounded-md bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 transition-colors"
               >
                 New Project
@@ -49,7 +49,7 @@ export default function HomePage() {
             </p>
             <div className="flex flex-wrap gap-4">
               <Link
-                href="/projects/new"
+                href="/studio/new"
                 className="inline-flex items-center rounded-md bg-blue-600 px-5 py-3 text-base font-medium text-white shadow-sm hover:bg-blue-500 transition-colors"
               >
                 Start New Project

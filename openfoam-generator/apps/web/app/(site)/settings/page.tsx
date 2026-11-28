@@ -54,7 +54,7 @@ export default function SettingsPage() {
           <h1 className="text-3xl font-bold text-gray-900 mt-2">Projects, Import &amp; Export</h1>
           <p className="text-sm text-gray-600 mt-1">
             All drafts are stored locally in IndexedDB. No cloud uploads or telemetry. Set a draft active, then open{" "}
-            <Link href="/projects/new" className="text-blue-600 hover:underline">the wizard</Link> to continue editing it.
+            <Link href="/studio/new" className="text-blue-600 hover:underline">the wizard</Link> to continue editing it.
           </p>
         </div>
 
@@ -62,7 +62,7 @@ export default function SettingsPage() {
           <h2 className="font-semibold text-gray-900">Saved Local Drafts ({Object.keys(projects).length})</h2>
           {Object.keys(projects).length === 0 && (
             <p className="text-sm text-gray-600">
-              No drafts yet. <Link href="/projects/new" className="text-blue-600 hover:underline">Create a project →</Link>
+              No drafts yet. <Link href="/studio/new" className="text-blue-600 hover:underline">Create a project →</Link>
             </p>
           )}
           {Object.values(projects).map((p) => (

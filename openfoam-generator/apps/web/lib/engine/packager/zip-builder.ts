@@ -6,6 +6,7 @@
  */
 
 import { strToU8, zipSync } from "fflate";
+import type { ZipAttributes } from "fflate";
 import type { ProjectSpec } from "@/lib/domain/types";
 import { MAX_ZIP_SIZE } from "@/lib/domain/constants";
 
@@ -78,17 +79,17 @@ export function makeProjectSlug(project: ProjectSpec): string {
   return `${name}-${ts}`;
 }
 
-export async function buildZip(
-  project: ProjectSpec,
-  files: ProjectFile[]
-): Promise<ZipBuildResult> {
+export async function buildZip(project: ProjectSpec, files: ProjectFile[]): Promise<ZipBuildResult> {
+  return buildZipWithSlug(makeProjectSlug(project), files);
+}
+
+/** Same packing rules, with the caller supplying the folder name. */
+export async function buildZipWithSlug(slug: string, files: ProjectFile[]): Promise<ZipBuildResult> {
   const errors: string[] = [];
   const warnings: string[] = [];
   const fileList: string[] = [];
   const checksums: Record<string, string> = {};
-  const zipEntries: Record<string, Uint8Array> = {};
-
-  const slug = makeProjectSlug(project);
+  const zipEntries: Record<string, Uint8Array | [Uint8Array, ZipAttributes]> = {};
 
   if (files.length > MAX_FILES) {
     errors.push(`Too many files (${files.length} > ${MAX_FILES})`);
@@ -134,7 +135,10 @@ export async function buildZip(
 
   const hashes = await Promise.all(prepared.map((p) => computeHash(p.file.content)));
   prepared.forEach((p, i) => {
-    zipEntries[p.safePath] = p.encoded;
+    const executable = /\/(Allrun|Allclean|run\.[A-Za-z0-9]+|setup\.sh)$/.test(p.safePath);
+    zipEntries[p.safePath] = executable
+      ? [p.encoded, { os: 3, attrs: (0o100755 << 16) >>> 0 }]
+      : [p.encoded, { os: 3, attrs: (0o100644 << 16) >>> 0 }];
     fileList.push(p.safePath);
     checksums[p.safePath] = hashes[i];
   });
@@ -147,7 +151,7 @@ export async function buildZip(
     .map(([path, hash]) => `${hash}  ${path.startsWith(prefix) ? path.slice(prefix.length) : path}`)
     .join("\n");
   const checksumPath = `${slug}/CHECKSUMS.sha256`;
-  zipEntries[checksumPath] = strToU8(checksumContent);
+  zipEntries[checksumPath] = [strToU8(checksumContent), { os: 3, attrs: (0o100644 << 16) >>> 0 }];
   fileList.push(checksumPath);
 
   if (errors.length > 0 && fileList.length <= 1) {

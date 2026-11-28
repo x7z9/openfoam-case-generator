@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:ui": "vitest --ui",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build:static": "node scripts/build-static.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.2",
