@@ -6,132 +6,49 @@
   :root {
     --background: 0 0% 100%;
     --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
     --muted: 210 40% 96.1%;
     --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 221.2 83.2% 53.3%;
-    --radius: 0.5rem;
-    
-    /* Scientific computing palette */
-    --navy-900: #0f1e3d;
-    --graphite-800: #343a40;
-    --accent-blue: #2563eb;
-    --success-green: #16a34a;
-    --warning-amber: #d97706;
-    --error-red: #dc2626;
-    --info-cyan: #0284c7;
   }
 
-  .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
-  }
-}
-
-@layer base {
   * {
     @apply border-border;
   }
+
   body {
     @apply bg-background text-foreground font-sans;
     font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
   }
-  
-  /* Scientific monospace for code/file content */
+
   code, pre, .mono {
     @apply font-mono;
   }
-  
-  /* High contrast unit labels */
-  .unit-label {
-    @apply text-xs text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded;
-  }
-  
-  /* Status chips */
+
   .status-verified {
     @apply bg-green-50 text-green-700 border-green-200;
   }
   .status-documented {
     @apply bg-blue-50 text-blue-700 border-blue-200;
   }
-  .status-experimental {
-    @apply bg-yellow-50 text-yellow-700 border-yellow-200;
-  }
   .status-unsupported {
     @apply bg-red-50 text-red-700 border-red-200;
-  }
-  .status-unknown {
-    @apply bg-gray-50 text-gray-600 border-gray-200;
   }
 }
 
 @layer components {
-  /* Engineering parameter row */
-  .param-row {
-    @apply flex items-start gap-3 py-3 border-b border-border last:border-0;
-  }
-  
-  /* File preview syntax highlighting */
-  .foam-keyword {
-    @apply text-blue-600 dark:text-blue-400 font-semibold;
-  }
-  .foam-comment {
-    @apply text-gray-500 dark:text-gray-400 italic;
-  }
-  .foam-value {
-    @apply text-green-700 dark:text-green-400;
-  }
-  .foam-dimension {
-    @apply text-purple-600 dark:text-purple-400;
-  }
-  
-  /* Validation issue cards */
   .issue-fatal {
-    @apply border-l-4 border-red-500 bg-red-50 dark:bg-red-950;
+    @apply border-l-4 border-red-500 bg-red-50;
   }
   .issue-error {
-    @apply border-l-4 border-orange-500 bg-orange-50 dark:bg-orange-950;
+    @apply border-l-4 border-orange-500 bg-orange-50;
   }
   .issue-warning {
-    @apply border-l-4 border-yellow-500 bg-yellow-50 dark:bg-yellow-950;
+    @apply border-l-4 border-yellow-500 bg-yellow-50;
   }
   .issue-info {
-    @apply border-l-4 border-blue-500 bg-blue-50 dark:bg-blue-950;
-  }
-  
-  /* Collapsible advanced section */
-  .advanced-section {
-    @apply border border-dashed border-border rounded-lg p-4 mt-2;
+    @apply border-l-4 border-blue-500 bg-blue-50;
   }
 }
