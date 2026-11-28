@@ -102,7 +102,7 @@ export function generateUField(params: { lidVelocity: number }): FoamFile {
   return {
     header: { version: "2.0", format: "ascii", cls: "volVectorField", object: "U", location: "0" },
     entries: [
-      foam.dimensioned("dimensions", DIMENSIONS.VELOCITY, 0),
+      foam.dimensions("dimensions", DIMENSIONS.VELOCITY),
       foam.word("internalField", "uniform (0 0 0)"),
       foam.subdict("boundaryField", [
         foam.subdict("movingWall", [
@@ -121,7 +121,7 @@ export function generatePField(): FoamFile {
     header: { version: "2.0", format: "ascii", cls: "volScalarField", object: "p", location: "0" },
     entries: [
       foam.comment("Kinematic pressure p/rho [m^2/s^2]"),
-      foam.dimensioned("dimensions", DIMENSIONS.KINEMATIC_PRESSURE, 0),
+      foam.dimensions("dimensions", DIMENSIONS.KINEMATIC_PRESSURE),
       foam.word("internalField", "uniform 0"),
       foam.subdict("boundaryField", [
         foam.subdict("movingWall", [foam.word("type", "zeroGradient")]),
