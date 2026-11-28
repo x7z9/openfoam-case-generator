@@ -14,41 +14,53 @@
   }
 
   * {
-    @apply border-border;
+    border-color: hsl(var(--border));
   }
 
   body {
-    @apply bg-background text-foreground font-sans;
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-family: Inter, system-ui, sans-serif;
     font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
   }
 
   code, pre, .mono {
-    @apply font-mono;
+    font-family: "JetBrains Mono", "Fira Code", monospace;
   }
 
   .status-verified {
-    @apply bg-green-50 text-green-700 border-green-200;
+    background-color: #f0fdf4;
+    color: #15803d;
+    border-color: #bbf7d0;
   }
   .status-documented {
-    @apply bg-blue-50 text-blue-700 border-blue-200;
+    background-color: #eff6ff;
+    color: #1d4ed8;
+    border-color: #bfdbfe;
   }
   .status-unsupported {
-    @apply bg-red-50 text-red-700 border-red-200;
+    background-color: #fef2f2;
+    color: #b91c1c;
+    border-color: #fecaca;
   }
 }
 
 @layer components {
   .issue-fatal {
-    @apply border-l-4 border-red-500 bg-red-50;
+    border-left: 4px solid #ef4444;
+    background-color: #fef2f2;
   }
   .issue-error {
-    @apply border-l-4 border-orange-500 bg-orange-50;
+    border-left: 4px solid #f97316;
+    background-color: #fff7ed;
   }
   .issue-warning {
-    @apply border-l-4 border-yellow-500 bg-yellow-50;
+    border-left: 4px solid #eab308;
+    background-color: #fefce8;
   }
   .issue-info {
-    @apply border-l-4 border-blue-500 bg-blue-50;
+    border-left: 4px solid #3b82f6;
+    background-color: #eff6ff;
   }
 }
