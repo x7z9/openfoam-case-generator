@@ -84,9 +84,44 @@ Fraunces for headings, Inter for body, JetBrains Mono for dictionaries. The stud
 
 ## Deployment
 
-- **Vercel**: connect the repo, set root directory `openfoam-generator/apps/web`. The API routes run as Node functions (`maxDuration` 15 s).
-- **Static hosting**: `output: "export"` in `next.config.ts` drops the API; the generator then packs in the browser (supported path, covered by tests).
-- Set `NEXT_PUBLIC_SITE_URL` so metadata, sitemap and robots use your domain.
+### GitHub Pages
+
+The site publishes as a fully static export. GitHub Pages cannot run Node, so the two
+API route handlers are parked during the build (`scripts/build-static.mjs`) and the
+generator falls back to packing cases in the browser with **the same** hardened writer
+the API uses — same files, same checksums, same archive layout.
+
+```bash
+cd openfoam-generator/apps/web
+NEXT_PUBLIC_BASE_PATH=/openfoam-case-generator \
+NEXT_PUBLIC_SITE_URL=https://x7z9.github.io/openfoam-case-generator \
+npm run build:static                      # → out/
+node scripts/static-probe.mjs out /openfoam-case-generator
+```
+
+Two workflows publish that tree; pick one (both are on by default):
+
+| Workflow | Needs | Repository setting |
+| --- | --- | --- |
+| `pages.yml` — artifact + `deploy-pages` | `pages: write` on the installation | Settings → Pages → Source: **GitHub Actions** |
+| `pages-branch.yml` — force-push to `gh-pages` | `contents: write` only | Settings → Pages → Source: **Deploy from a branch** → `gh-pages` / (root) |
+
+`pages.yml` checks the Pages configuration first and skips the deploy with a notice
+until the source is set, so a push never turns red because of a missing repository
+setting. The static bot runs in both workflows: it serves the export the way Pages does
+(at the repo subpath, `index.html` per directory, `404.html` for unknown paths) and
+fails if any page, chunk, icon or stylesheet escapes the base path.
+
+Static hosting cannot send security headers; the export carries the same policy as a
+`<meta http-equiv="Content-Security-Policy">` tag (all directives except
+`frame-ancestors`, which has no meta equivalent).
+
+### Vercel / container
+
+Connect the repo with root directory `openfoam-generator/apps/web`. The API routes run as
+Node functions (`maxDuration` 15 s) and `next start` serves the same pages with the
+header-based CSP. Set `NEXT_PUBLIC_SITE_URL` so metadata, sitemap and robots use your
+domain.
 
 ## Accuracy and scope
 

@@ -1,5 +1,14 @@
 name: Deploy to GitHub Pages
 
+# Deploys the static export through the Pages API (artifact upload + deploy-pages).
+# Prerequisites, both one-time repository settings:
+#   Settings → Pages → Source: "GitHub Actions"
+# Until that is set, the build job still runs (export + static bot) and the deploy
+# job skips with a notice instead of failing, because the site does not exist yet.
+#
+# If you would rather deploy from a branch, use pages-branch.yml and set
+#   Settings → Pages → Source: "Deploy from a branch" → gh-pages / (root)
+
 on:
   push:
     branches: [main, arena/91778da8-openfoam-case-generator]
@@ -16,12 +25,14 @@ concurrency:
 
 env:
   WS: "@openfoam-gen/web"
-  MONOREPO: openfoam-generator
 
 jobs:
   build:
     name: Static export
     runs-on: ubuntu-latest
+    outputs:
+      pages_build_type: ${{ steps.pages.outputs.build_type }}
+      site_url: ${{ steps.paths.outputs.site_url }}
     defaults:
       run:
         working-directory: openfoam-generator
@@ -66,9 +77,17 @@ jobs:
       - name: Static site bot (basePath, assets, 404)
         run: node apps/web/scripts/static-probe.mjs apps/web/out "$NEXT_PUBLIC_BASE_PATH"
 
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
+      - name: Check how Pages is configured
+        id: pages
+        run: |
+          json=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pages")
+          build_type=$(printf '%s' "$json" | jq -r '.build_type // "none"')
+          echo "build_type=$build_type" >> "$GITHUB_OUTPUT"
+          if [ "$build_type" != "workflow" ]; then
+            echo "::notice title=Pages not deployed::GitHub Pages is '$build_type' for this repository. Enable Settings → Pages → Source: GitHub Actions (or use the gh-pages branch workflow) and re-run."
+          fi
 
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -77,6 +96,7 @@ jobs:
   deploy:
     name: Deploy
     needs: build
+    if: needs.build.outputs.pages_build_type == 'workflow'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
