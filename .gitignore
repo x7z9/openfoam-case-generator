@@ -1,2 +1,33 @@
+# OS
 .DS_Store
 Thumbs.db
+
+# Dependencies
+node_modules/
+
+# Build output
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+
+# Test output
+coverage/
+playwright-report/
+test-results/
+.vitest/
+
+# Env & local state
+.env
+.env*.local
+.vercel/
+.turbo/
+
+# Logs
+logs/
+*.log
+
+# Editor
+.idea/
+*.swp

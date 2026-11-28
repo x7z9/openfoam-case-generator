@@ -41,7 +41,7 @@ export const DIMENSIONS = {
   SPECIFIC_DISSIPATION: [0, 0, -1, 0, 0, 0, 0] as SIDimensions,
 } as const;
 
-/** Unit conversion factors to SI */
+/** Unit conversion factors to SI. Temperature is K-only: C/F need an offset, not a factor. */
 export const UNIT_CONVERSIONS: Record<string, { factor: number; dimension: SIDimensions }> = {
   // Length
   m: { factor: 1, dimension: DIMENSIONS.LENGTH },
@@ -50,18 +50,34 @@ export const UNIT_CONVERSIONS: Record<string, { factor: number; dimension: SIDim
   km: { factor: 1e3, dimension: DIMENSIONS.LENGTH },
   inch: { factor: 0.0254, dimension: DIMENSIONS.LENGTH },
   ft: { factor: 0.3048, dimension: DIMENSIONS.LENGTH },
+  // Time
+  s: { factor: 1, dimension: DIMENSIONS.TIME },
+  ms: { factor: 1e-3, dimension: DIMENSIONS.TIME },
+  min: { factor: 60, dimension: DIMENSIONS.TIME },
+  h: { factor: 3600, dimension: DIMENSIONS.TIME },
   // Velocity
   "m/s": { factor: 1, dimension: DIMENSIONS.VELOCITY },
   "km/h": { factor: 1 / 3.6, dimension: DIMENSIONS.VELOCITY },
   "mph": { factor: 0.44704, dimension: DIMENSIONS.VELOCITY },
-  // Pressure
+  // Pressure / stress
   Pa: { factor: 1, dimension: DIMENSIONS.PRESSURE },
   kPa: { factor: 1e3, dimension: DIMENSIONS.PRESSURE },
   MPa: { factor: 1e6, dimension: DIMENSIONS.PRESSURE },
   bar: { factor: 1e5, dimension: DIMENSIONS.PRESSURE },
   atm: { factor: 101325, dimension: DIMENSIONS.PRESSURE },
   psi: { factor: 6894.76, dimension: DIMENSIONS.PRESSURE },
-  // Temperature
+  // Force
+  N: { factor: 1, dimension: DIMENSIONS.FORCE },
+  kN: { factor: 1e3, dimension: DIMENSIONS.FORCE },
+  // Energy / power
+  J: { factor: 1, dimension: DIMENSIONS.ENERGY },
+  kJ: { factor: 1e3, dimension: DIMENSIONS.ENERGY },
+  W: { factor: 1, dimension: DIMENSIONS.POWER },
+  kW: { factor: 1e3, dimension: DIMENSIONS.POWER },
+  // Mass
+  kg: { factor: 1, dimension: DIMENSIONS.MASS },
+  g: { factor: 1e-3, dimension: DIMENSIONS.MASS },
+  // Temperature (absolute only)
   K: { factor: 1, dimension: DIMENSIONS.TEMPERATURE },
   // Dynamic viscosity
   "Pa·s": { factor: 1, dimension: DIMENSIONS.DYNAMIC_VISCOSITY },
@@ -75,6 +91,9 @@ export const UNIT_CONVERSIONS: Record<string, { factor: number; dimension: SIDim
   // Density
   "kg/m³": { factor: 1, dimension: DIMENSIONS.DENSITY },
   "kg/m3": { factor: 1, dimension: DIMENSIONS.DENSITY },
+  "g/m³": { factor: 1e-3, dimension: DIMENSIONS.DENSITY },
+  "g/cm³": { factor: 1e3, dimension: DIMENSIONS.DENSITY },
+  "g/cm3": { factor: 1e3, dimension: DIMENSIONS.DENSITY },
   // Frequency
   Hz: { factor: 1, dimension: DIMENSIONS.FREQUENCY },
   kHz: { factor: 1e3, dimension: DIMENSIONS.FREQUENCY },
@@ -83,14 +102,20 @@ export const UNIT_CONVERSIONS: Record<string, { factor: number; dimension: SIDim
   rpm: { factor: Math.PI / 30, dimension: DIMENSIONS.ANGULAR_VELOCITY },
 };
 
+export function isFiniteNumber(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
 export function dimensionsEqual(a: SIDimensions, b: SIDimensions): boolean {
   return a.every((val, idx) => val === b[idx]);
 }
 
 export function convertToSI(value: number, unit: string): number | null {
+  if (!isFiniteNumber(value)) return null;
   const conv = UNIT_CONVERSIONS[unit];
   if (!conv) return null;
-  return value * conv.factor;
+  const result = value * conv.factor;
+  return Number.isFinite(result) ? result : null;
 }
 
 export function getUnitDimension(unit: string): SIDimensions | null {
@@ -112,6 +137,7 @@ export function foamDimension(dim: SIDimensions): string {
 
 /**
  * Calculate Reynolds number. Returns null if any input is invalid.
+ * Velocity sign is direction; magnitude is used for Re.
  */
 export function calcReynolds(params: {
   velocity: number;   // m/s
@@ -119,13 +145,16 @@ export function calcReynolds(params: {
   kinematicViscosity: number; // m²/s
 }): number | null {
   const { velocity, length, kinematicViscosity } = params;
+  if (!isFiniteNumber(velocity) || !isFiniteNumber(length) || !isFiniteNumber(kinematicViscosity)) return null;
   if (kinematicViscosity <= 0 || length <= 0) return null;
-  return (velocity * length) / kinematicViscosity;
+  const result = (Math.abs(velocity) * length) / kinematicViscosity;
+  return Number.isFinite(result) ? result : null;
 }
 
 export function calcMach(velocity: number, speedOfSound: number): number | null {
-  if (speedOfSound <= 0) return null;
-  return velocity / speedOfSound;
+  if (!isFiniteNumber(velocity) || !isFiniteNumber(speedOfSound) || speedOfSound <= 0) return null;
+  const result = Math.abs(velocity) / speedOfSound;
+  return Number.isFinite(result) ? result : null;
 }
 
 export function calcPrandtl(params: {
@@ -134,8 +163,10 @@ export function calcPrandtl(params: {
   thermalConductivity: number; // W/(m·K)
 }): number | null {
   const { dynamicViscosity, specificHeat, thermalConductivity } = params;
+  if (!isFiniteNumber(dynamicViscosity) || !isFiniteNumber(specificHeat) || !isFiniteNumber(thermalConductivity)) return null;
   if (thermalConductivity <= 0) return null;
-  return (dynamicViscosity * specificHeat) / thermalConductivity;
+  const result = (dynamicViscosity * specificHeat) / thermalConductivity;
+  return Number.isFinite(result) ? result : null;
 }
 
 export function calcNusselt(params: {
@@ -143,8 +174,10 @@ export function calcNusselt(params: {
   charLength: number;        // m
   thermalConductivity: number; // W/(m·K)
 }): number | null {
+  if (!isFiniteNumber(params.heatTransferCoeff) || !isFiniteNumber(params.charLength) || !isFiniteNumber(params.thermalConductivity)) return null;
   if (params.thermalConductivity <= 0 || params.charLength <= 0) return null;
-  return (params.heatTransferCoeff * params.charLength) / params.thermalConductivity;
+  const result = (params.heatTransferCoeff * params.charLength) / params.thermalConductivity;
+  return Number.isFinite(result) ? result : null;
 }
 
 export function calcCourant(params: {
@@ -152,8 +185,10 @@ export function calcCourant(params: {
   deltaT: number;    // s
   cellSize: number;  // m
 }): number | null {
-  if (params.cellSize <= 0) return null;
-  return (params.velocity * params.deltaT) / params.cellSize;
+  if (!isFiniteNumber(params.velocity) || !isFiniteNumber(params.deltaT) || !isFiniteNumber(params.cellSize)) return null;
+  if (params.cellSize <= 0 || params.deltaT < 0) return null;
+  const result = (Math.abs(params.velocity) * params.deltaT) / params.cellSize;
+  return Number.isFinite(result) ? result : null;
 }
 
 export function calcStrouhal(params: {
@@ -161,8 +196,10 @@ export function calcStrouhal(params: {
   charLength: number;   // m
   velocity: number;     // m/s
 }): number | null {
-  if (params.velocity <= 0 || params.charLength <= 0) return null;
-  return (params.frequency * params.charLength) / params.velocity;
+  if (!isFiniteNumber(params.frequency) || !isFiniteNumber(params.charLength) || !isFiniteNumber(params.velocity)) return null;
+  if (params.velocity <= 0 || params.charLength <= 0 || params.frequency < 0) return null;
+  const result = (params.frequency * params.charLength) / params.velocity;
+  return Number.isFinite(result) ? result : null;
 }
 
 export function calcYPlus(params: {
@@ -172,9 +209,11 @@ export function calcYPlus(params: {
   kinematicViscosity: number; // m²/s
 }): number | null {
   const { wallShearStress, density, firstCellHeight, kinematicViscosity } = params;
-  if (density <= 0 || kinematicViscosity <= 0) return null;
+  if (!isFiniteNumber(wallShearStress) || !isFiniteNumber(density) || !isFiniteNumber(firstCellHeight) || !isFiniteNumber(kinematicViscosity)) return null;
+  if (density <= 0 || kinematicViscosity <= 0 || wallShearStress < 0 || firstCellHeight <= 0) return null;
   const uTau = Math.sqrt(wallShearStress / density);
-  return (uTau * firstCellHeight) / kinematicViscosity;
+  const result = (uTau * firstCellHeight) / kinematicViscosity;
+  return Number.isFinite(result) ? result : null;
 }
 
 /** Estimate first cell height from target y+ */
@@ -185,11 +224,13 @@ export function estimateFirstCellHeight(params: {
   kinematicViscosity: number;
 }): number | null {
   const { yPlusTarget, charLength, velocity, kinematicViscosity } = params;
+  if (!isFiniteNumber(yPlusTarget) || yPlusTarget <= 0) return null;
   const Re = calcReynolds({ velocity, length: charLength, kinematicViscosity });
   if (!Re || Re <= 0) return null;
   // Estimate Cf from Schlichting flat-plate correlation
   const Cf = 0.026 * Math.pow(Re, -1 / 7);
-  const uTau = velocity * Math.sqrt(Cf / 2);
-  if (uTau <= 0) return null;
-  return (yPlusTarget * kinematicViscosity) / uTau;
+  const uTau = Math.abs(velocity) * Math.sqrt(Cf / 2);
+  if (!Number.isFinite(uTau) || uTau <= 0) return null;
+  const result = (yPlusTarget * kinematicViscosity) / uTau;
+  return Number.isFinite(result) && result > 0 ? result : null;
 }

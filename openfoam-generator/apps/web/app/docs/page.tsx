@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { KatexEquation } from "@/app/components/KatexEquation";
 import { EQUATION_LIBRARY } from "@/lib/equations/library";
 import { SOFTWARE_PROFILES } from "@/lib/registry/profiles";
 
@@ -47,7 +48,9 @@ export default function DocsPage() {
                   <h3 className="font-semibold text-gray-900 text-sm">{eq.title}</h3>
                   <span className="text-xs font-mono text-gray-500">{eq.category}</span>
                 </div>
-                <div className="font-mono text-xs bg-gray-50 p-2 rounded border border-border break-all">{eq.latex}</div>
+                <div className="bg-gray-50 p-2 rounded border border-border">
+                  <KatexEquation latex={eq.latex} />
+                </div>
                 <p className="text-xs text-gray-600">{eq.plainLanguage}</p>
                 <p className="text-[11px] text-gray-500">Assumptions: {eq.assumptions.join("; ")}</p>
               </div>

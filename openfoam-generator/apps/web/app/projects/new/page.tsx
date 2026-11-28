@@ -20,6 +20,25 @@ const STEPS = [
   { id: 5, title: "Validate & Export ZIP" },
 ];
 
+const geometryLabels = {
+  "lid-driven-cavity": {
+    lengthLabel: "Cavity side length L [m] *",
+    cellCount: (n: number) => n * n,
+  },
+  "hagen-poiseuille": {
+    lengthLabel: "Channel height H [m] * (length = 10 H)",
+    cellCount: (n: number) => n * 4 * n,
+  },
+  "backward-facing-step": {
+    lengthLabel: "Step height h [m] *",
+    cellCount: (n: number) => Math.max(4, Math.floor(n / 2)) * 14 * Math.max(4, Math.floor(n / 2)),
+  },
+  "cylinder-wake": {
+    lengthLabel: "Cylinder diameter D [m] * (domain 20 D × 10 D)",
+    cellCount: (n: number) => n * 2 * n,
+  },
+} as const;
+
 export default function NewProjectPage() {
   const { projects, activeProjectId, createProject, setActiveProject, updateIdentity, setSoftwareProfile, updateProject, updateNumerics, updateOutputs, updateMaterials, updateBoundaries, updateValidationState } = useProjectStore();
   const [step, setStep] = useState(1);
@@ -29,7 +48,7 @@ export default function NewProjectPage() {
   const [selectedMlModel, setSelectedMlModel] = useState("random_forest");
   const [showInspector, setShowInspector] = useState(true);
   const [zipBusy, setZipBusy] = useState(false);
-  const [zipMsg, setZipMsg] = useState<string | null>(null);
+  const [zipMsg, setZipMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   // Local editable values for canonical lid-driven cavity
   const [L, setL] = useState(0.1);
@@ -141,14 +160,29 @@ export default function NewProjectPage() {
       if (validation) updateValidationState(spec.identity.id, validation.state);
       const res = await buildZip(spec, compiled.files);
       if (res.errors.length > 0) {
-        setZipMsg(`Blocked: ${res.errors.join("; ")}`);
+        setZipMsg({ kind: "error", text: `Blocked: ${res.errors.join("; ")}` });
       } else {
         downloadZip(res.zipBytes, `${makeProjectSlug(spec)}.zip`);
-        setZipMsg(`Downloaded ${res.fileList.length} files with SHA-256 checksums.`);
+        const warn = res.warnings.length > 0 ? ` (${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"})` : "";
+        setZipMsg({ kind: "ok", text: `Downloaded ${res.fileList.length} files with SHA-256 checksums${warn}.` });
       }
+    } catch {
+      setZipMsg({ kind: "error", text: "Packaging failed — check the browser console for details." });
     } finally {
       setZipBusy(false);
     }
+  };
+
+  const downloadSingleFile = (path: string, content: string) => {
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = path.split("/").pop() || "file.txt";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
   if (!draft || !spec) {
@@ -285,10 +319,10 @@ export default function NewProjectPage() {
 
           {step === 2 && (
             <section className="bg-white border border-border rounded-lg p-6 space-y-4">
-              <h2 className="text-xl font-semibold text-gray-900">2. Canonical Geometry & Mesh (Lid-Driven Cavity)</h2>
+              <h2 className="text-xl font-semibold text-gray-900">2. Canonical Geometry &amp; Mesh ({templateGeo.replace(/-/g, " ")})</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block text-sm">
-                  <span className="font-medium text-gray-700">Cavity Side Length L [m] *</span>
+                  <span className="font-medium text-gray-700">{geometryLabels[templateGeo].lengthLabel}</span>
                   <input type="number" step="0.01" min="0.001" value={L} onChange={(e) => setL(Number(e.target.value))} className="mt-1 w-full rounded-md border border-border px-3 py-2 text-sm font-mono" />
                 </label>
                 <label className="block text-sm">
@@ -296,7 +330,10 @@ export default function NewProjectPage() {
                   <input type="number" step="1" min="4" max="400" value={cells} onChange={(e) => setCells(Number(e.target.value))} className="mt-1 w-full rounded-md border border-border px-3 py-2 text-sm font-mono" />
                 </label>
               </div>
-              <p className="text-xs text-gray-500">Total cells: {cells * cells} (2D single-cell depth in Z with empty frontAndBack patches).</p>
+              <p className="text-xs text-gray-500">
+                Approximate cells: {geometryLabels[templateGeo].cellCount(cells).toLocaleString()} (2D, one cell deep in Z
+                with empty frontAndBack patches).
+              </p>
             </section>
           )}
 
@@ -411,7 +448,24 @@ export default function NewProjectPage() {
                   {zipBusy ? "Packaging..." : "Download Project ZIP"}
                 </button>
               </div>
-              {zipMsg && <p className="text-xs font-mono text-green-700 bg-green-50 border border-green-200 rounded p-2">{zipMsg}</p>}
+              {zipMsg && (
+                <p
+                  role="status"
+                  className={`text-xs font-mono rounded p-2 border ${
+                    zipMsg.kind === "ok"
+                      ? "text-green-700 bg-green-50 border-green-200"
+                      : "text-red-700 bg-red-50 border-red-200"
+                  }`}
+                >
+                  {zipMsg.text}
+                </p>
+              )}
+              {compiled && !compiled.canPackage && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded p-2">
+                  Packaging blocked by {compiled.staticIssues.filter((i) => i.blocked).length} blocking issue(s). Resolve the
+                  items in the Validation Centre first.
+                </p>
+              )}
 
               {compiled && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border border-border rounded-lg overflow-hidden">
@@ -429,9 +483,32 @@ export default function NewProjectPage() {
                       </button>
                     ))}
                   </div>
-                  <pre className="md:col-span-2 p-4 text-xs font-mono bg-gray-950 text-gray-100 max-h-96 overflow-auto whitespace-pre">
-                    {previewFile?.content ?? ""}
-                  </pre>
+                  <div className="md:col-span-2 flex flex-col bg-gray-950 max-h-96">
+                    <div className="flex items-center justify-between gap-2 border-b border-gray-800 px-3 py-1.5">
+                      <span className="text-[11px] font-mono text-gray-400 truncate">{previewFile?.path}</span>
+                      {previewFile && (
+                        <div className="flex gap-3 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => void navigator.clipboard?.writeText(previewFile.content)}
+                            className="text-blue-400 hover:underline"
+                          >
+                            Copy
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadSingleFile(previewFile.path, previewFile.content)}
+                            className="text-blue-400 hover:underline"
+                          >
+                            Download
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <pre className="p-4 text-xs font-mono text-gray-100 overflow-auto whitespace-pre">
+                      {previewFile?.content ?? ""}
+                    </pre>
+                  </div>
                 </div>
               )}
             </section>

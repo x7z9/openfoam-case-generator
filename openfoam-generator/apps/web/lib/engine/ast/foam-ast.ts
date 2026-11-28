@@ -6,7 +6,7 @@
  */
 
 import type { SIDimensions } from "@/lib/domain/types";
-import { foamDimension } from "@/lib/dimensions/engine";
+import { foamDimension, isFiniteNumber } from "@/lib/dimensions/engine";
 
 export type FoamNodeType =
   | "dict"
@@ -17,6 +17,7 @@ export type FoamNodeType =
   | "scalar"
   | "boolean"
   | "dimensioned"
+  | "dimensions"
   | "vector"
   | "tensor"
   | "list"
@@ -81,6 +82,13 @@ export interface FoamDimensioned extends FoamNode {
   name?: string; // optional name inside dimensionedScalar (rarely needed)
 }
 
+/** Field-file `dimensions` entry: `[ M L T K mol A cd ]` with no value. */
+export interface FoamDimensions extends FoamNode {
+  type: "dimensions";
+  key: string;
+  dimension: SIDimensions;
+}
+
 export interface FoamVector extends FoamNode {
   type: "vector";
   key: string;
@@ -137,27 +145,112 @@ export interface FoamFile {
   generatorNote?: string;
 }
 
+// ─── SANITIZATION (injection defence) ────────────────────────────────────────
+// OpenFOAM words cannot contain whitespace, ; { } or newlines (the injection
+// vectors). Keys may contain ( ) , / for entries like div(phi,U) and grad(p);
+// values may additionally use quotes and colons, e.g. ("libutilityFunctionObjects.so").
+
+const FOAM_KEY_RE = /^[A-Za-z_][A-Za-z0-9_(),./-]*$/;
+const FOAM_WORD_RE = /^[A-Za-z0-9_.,()/"$:+-]+$/;
+
+export function assertFoamKey(key: string): void {
+  if (!FOAM_KEY_RE.test(key)) throw new Error(`Invalid OpenFOAM key: ${JSON.stringify(key)}`);
+}
+
+export function assertFoamWord(value: string): void {
+  if (!FOAM_WORD_RE.test(value)) throw new Error(`Invalid OpenFOAM word value: ${JSON.stringify(value)}`);
+}
+
+export function sanitizeFoamString(value: string): string {
+  // Strip characters that would break out of a quoted OpenFOAM string.
+  return value.replace(/["\\\n\r]/g, "");
+}
+
+export function sanitizeFoamComment(value: string): string {
+  return value.replace(/[\n\r]/g, " ").replace(/\*\//g, "* /");
+}
+
+export function assertFiniteNumber(value: number, label: string): void {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`Non-finite number for ${label}: ${String(value)}`);
+  }
+}
+
+function formatNumber(value: number): string {
+  assertFiniteNumber(value, "number");
+  return Number.isInteger(value) ? `${value}` : value.toPrecision(8).replace(/\.?0+$/, "");
+}
+
 // ─── BUILDER HELPERS ─────────────────────────────────────────────────────────
 
 export const foam = {
-  word: (key: string, value: string): FoamWord => ({ type: "word", key, value }),
-  string: (key: string, value: string): FoamString => ({ type: "string", key, value }),
-  integer: (key: string, value: number): FoamInteger => ({ type: "integer", key, value }),
-  scalar: (key: string, value: number): FoamScalar => ({ type: "scalar", key, value }),
-  boolean: (key: string, value: boolean): FoamBoolean => ({ type: "boolean", key, value }),
-  vector: (key: string, value: [number, number, number]): FoamVector => ({ type: "vector", key, value }),
-  dimensioned: (key: string, dimension: SIDimensions, value: number | number[]): FoamDimensioned => ({
-    type: "dimensioned", key, dimension, value,
-  }),
-  subdict: (key: string, entries: FoamNode[]): FoamSubDict => ({ type: "subdict", key, entries }),
-  list: (key: string, items: (string | number | FoamDict | FoamVector)[]): FoamList => ({
-    type: "list", key, items,
-  }),
+  word: (key: string, value: string): FoamWord => {
+    assertFoamKey(key);
+    // Allow compound values like "uniform (1 0 0)" and "(sampling)" — validate tokens.
+    for (const token of value.split(/\s+/).filter(Boolean)) {
+      if (!FOAM_WORD_RE.test(token)) throw new Error(`Invalid OpenFOAM word value: ${JSON.stringify(value)}`);
+    }
+    return { type: "word", key, value };
+  },
+  string: (key: string, value: string): FoamString => {
+    assertFoamKey(key);
+    return { type: "string", key, value: sanitizeFoamString(value) };
+  },
+  integer: (key: string, value: number): FoamInteger => {
+    assertFoamKey(key);
+    assertFiniteNumber(value, key);
+    return { type: "integer", key, value: Math.trunc(value) };
+  },
+  scalar: (key: string, value: number): FoamScalar => {
+    assertFoamKey(key);
+    assertFiniteNumber(value, key);
+    return { type: "scalar", key, value };
+  },
+  boolean: (key: string, value: boolean): FoamBoolean => {
+    assertFoamKey(key);
+    return { type: "boolean", key, value };
+  },
+  vector: (key: string, value: [number, number, number]): FoamVector => {
+    assertFoamKey(key);
+    value.forEach((v, i) => assertFiniteNumber(v, `${key}[${i}]`));
+    return { type: "vector", key, value };
+  },
+  dimensioned: (key: string, dimension: SIDimensions, value: number | number[]): FoamDimensioned => {
+    assertFoamKey(key);
+    if (Array.isArray(value)) value.forEach((v, i) => assertFiniteNumber(v, `${key}[${i}]`));
+    else assertFiniteNumber(value, key);
+    return { type: "dimensioned", key, dimension, value };
+  },
+  dimensions: (key: string, dimension: SIDimensions): FoamDimensions => {
+    assertFoamKey(key);
+    if (!Array.isArray(dimension) || dimension.length !== 7 || !dimension.every((d) => isFiniteNumber(d))) {
+      throw new Error(`Invalid dimension set for '${key}'`);
+    }
+    return { type: "dimensions", key, dimension };
+  },
+  subdict: (key: string, entries: FoamNode[]): FoamSubDict => {
+    assertFoamKey(key);
+    return { type: "subdict", key, entries };
+  },
+  list: (key: string, items: (string | number | FoamDict | FoamVector)[]): FoamList => {
+    assertFoamKey(key);
+    for (const item of items) {
+      if (typeof item === "string" && !FOAM_WORD_RE.test(item)) throw new Error(`Invalid OpenFOAM list item: ${JSON.stringify(item)}`);
+      if (typeof item === "number") assertFiniteNumber(item, key);
+    }
+    return { type: "list", key, items };
+  },
   comment: (text: string, style: "line" | "block" = "line"): FoamComment => ({
-    type: "comment", text, style,
+    type: "comment", text: sanitizeFoamComment(text), style,
   }),
-  include: (path: string): FoamInclude => ({ type: "include", path }),
-  includeFunc: (funcName: string): FoamIncludeFunc => ({ type: "includeFunc", funcName }),
+  include: (path: string): FoamInclude => {
+    if (/["\\\n\r]/.test(path)) throw new Error(`Invalid include path: ${JSON.stringify(path)}`);
+    return { type: "include", path };
+  },
+  includeFunc: (funcName: string): FoamIncludeFunc => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(funcName)) throw new Error(`Invalid function object name: ${JSON.stringify(funcName)}`);
+    return { type: "includeFunc", funcName };
+  },
   raw: (content: string): FoamRaw => ({ type: "raw", content }),
 };
 
@@ -169,100 +262,130 @@ function indent(level: number): string {
 
 function serializeValue(node: FoamNode, level: number): string {
   const ind = indent(level);
-  
+
   switch (node.type) {
     case "comment": {
       const n = node as FoamComment;
-      if (n.style === "line") return `${ind}// ${n.text}`;
-      return `${ind}/* ${n.text} */`;
+      const text = sanitizeFoamComment(n.text);
+      if (n.style === "line") return `${ind}// ${text}`;
+      return `${ind}/* ${text} */`;
     }
-    
+
     case "word": {
       const n = node as FoamWord;
+      assertFoamKey(n.key);
+      for (const token of n.value.split(/\s+/).filter(Boolean)) {
+        if (!FOAM_WORD_RE.test(token)) throw new Error(`Invalid OpenFOAM word value: ${JSON.stringify(n.value)}`);
+      }
       return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}${n.value};`;
     }
-    
+
     case "string": {
       const n = node as FoamString;
-      return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}"${n.value}";`;
+      assertFoamKey(n.key);
+      return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}"${sanitizeFoamString(n.value)}";`;
     }
-    
+
     case "integer": {
       const n = node as FoamInteger;
-      return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}${n.value};`;
+      assertFoamKey(n.key);
+      assertFiniteNumber(n.value, n.key);
+      return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}${Math.trunc(n.value)};`;
     }
-    
+
     case "scalar": {
       const n = node as FoamScalar;
-      const valStr = Number.isInteger(n.value) ? `${n.value}` : n.value.toPrecision(8).replace(/\.?0+$/, "");
-      return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}${valStr};`;
+      assertFoamKey(n.key);
+      return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}${formatNumber(n.value)};`;
     }
-    
+
     case "boolean": {
       const n = node as FoamBoolean;
+      assertFoamKey(n.key);
       return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}${n.value ? "true" : "false"};`;
     }
-    
+
     case "vector": {
       const n = node as FoamVector;
-      const vals = n.value.join(" ");
+      assertFoamKey(n.key);
+      const vals = n.value.map((v) => formatNumber(v)).join(" ");
       return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}( ${vals} );`;
     }
-    
+
     case "dimensioned": {
       const n = node as FoamDimensioned;
+      assertFoamKey(n.key);
       const dimStr = foamDimension(n.dimension);
       let valStr: string;
       if (Array.isArray(n.value)) {
-        valStr = `( ${n.value.join(" ")} )`;
+        valStr = `( ${n.value.map((v) => formatNumber(v)).join(" ")} )`;
       } else {
-        valStr = Number.isInteger(n.value) ? `${n.value}` : n.value.toPrecision(8).replace(/\.?0+$/, "");
+        valStr = formatNumber(n.value);
       }
       return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}${dimStr} ${valStr};`;
     }
-    
+
+    case "dimensions": {
+      const n = node as FoamDimensions;
+      assertFoamKey(n.key);
+      return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}${foamDimension(n.dimension)};`;
+    }
+
     case "tensor": {
       const n = node as FoamTensor;
-      const vals = n.value.join(" ");
+      assertFoamKey(n.key);
+      const vals = n.value.map((v) => formatNumber(v)).join(" ");
       return `${ind}${n.key}${" ".repeat(Math.max(1, 32 - n.key.length))}( ${vals} );`;
     }
-    
+
     case "list": {
       const n = node as FoamList;
+      assertFoamKey(n.key);
       const itemsStr = n.items.map((item) => {
-        if (typeof item === "string") return `    ${ind}${item}`;
-        if (typeof item === "number") return `    ${ind}${item}`;
-        return `    ${ind}(${(item as FoamVector).value?.join(" ") ?? ""})`;
+        if (typeof item === "string") {
+          if (!FOAM_WORD_RE.test(item)) throw new Error(`Invalid OpenFOAM list item: ${JSON.stringify(item)}`);
+          return `    ${ind}${item}`;
+        }
+        if (typeof item === "number") return `    ${ind}${formatNumber(item)}`;
+        const vec = (item as FoamVector).value;
+        if (!Array.isArray(vec)) throw new Error("Invalid OpenFOAM list vector item");
+        return `    ${ind}(${vec.map((v) => formatNumber(v)).join(" ")})`;
       }).join("\n");
       return `${ind}${n.key}\n${ind}(\n${itemsStr}\n${ind});`;
     }
-    
+
     case "subdict": {
       const n = node as FoamSubDict;
+      assertFoamKey(n.key);
       const body = n.entries.map((e) => serializeValue(e, level + 1)).join("\n");
       return `${ind}${n.key}\n${ind}{\n${body}\n${ind}}`;
     }
-    
+
     case "include": {
       const n = node as FoamInclude;
+      if (/["\\\n\r]/.test(n.path)) throw new Error(`Invalid include path: ${JSON.stringify(n.path)}`);
       return `${ind}#include "${n.path}"`;
     }
-    
+
     case "includeFunc": {
       const n = node as FoamIncludeFunc;
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n.funcName)) throw new Error(`Invalid function object name: ${JSON.stringify(n.funcName)}`);
       return `${ind}#includeFunc ${n.funcName}`;
     }
-    
+
     case "raw": {
       return (node as FoamRaw).content;
     }
-    
+
     default:
       return `${ind}// UNKNOWN NODE TYPE: ${node.type}`;
   }
 }
 
 function serializeFoamFile(header: FoamFileHeader): string {
+  for (const token of [header.cls, header.object, header.version ?? "2.0", header.format ?? "ascii"]) {
+    if (!FOAM_WORD_RE.test(token)) throw new Error(`Invalid FoamFile header token: ${JSON.stringify(token)}`);
+  }
   const lines = [
     `FoamFile`,
     `{`,
@@ -270,9 +393,9 @@ function serializeFoamFile(header: FoamFileHeader): string {
     `    format      ${header.format ?? "ascii"};`,
     `    class       ${header.cls};`,
   ];
-  if (header.location) lines.push(`    location    "${header.location}";`);
+  if (header.location) lines.push(`    location    "${sanitizeFoamString(header.location)}";`);
   lines.push(`    object      ${header.object};`);
-  if (header.note) lines.push(`    // ${header.note}`);
+  if (header.note) lines.push(`    // ${sanitizeFoamComment(header.note)}`);
   lines.push(`}`);
   return lines.join("\n");
 }
@@ -285,7 +408,7 @@ export function serializeFoam(file: FoamFile): string {
     `/*--------------------------------*- C++ -*----------------------------------*\\`,
     `  =========                 |`,
     `  \\\\      /  F ield         | OpenFOAM: Generated by OpenFOAM Research Project Generator`,
-    `   \\\\    /   O peration     | ${file.generatorNote ?? ""}`,
+    `   \\\\    /   O peration     | ${sanitizeFoamComment(file.generatorNote ?? "")}`,
     `    \\\\  /    A nd           | WARNING: This file was generated. Review before use.`,
     `     \\\\/     M anipulation  |`,
     `\\*---------------------------------------------------------------------------*/`,

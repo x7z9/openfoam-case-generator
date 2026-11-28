@@ -65,7 +65,7 @@ export function generateInletOutletUField(inletVelocity: number): FoamFile {
   return {
     header: { version: "2.0", format: "ascii", cls: "volVectorField", object: "U", location: "0" },
     entries: [
-      foam.dimensioned("dimensions", DIMENSIONS.VELOCITY, 0),
+      foam.dimensions("dimensions", DIMENSIONS.VELOCITY),
       foam.word("internalField", "uniform (0 0 0)"),
       foam.subdict("boundaryField", [
         foam.subdict("inlet", [foam.word("type", "fixedValue"), foam.word("value", `uniform (${inletVelocity} 0 0)`)]),
@@ -81,7 +81,7 @@ export function generateInletOutletPField(): FoamFile {
   return {
     header: { version: "2.0", format: "ascii", cls: "volScalarField", object: "p", location: "0" },
     entries: [
-      foam.dimensioned("dimensions", DIMENSIONS.KINEMATIC_PRESSURE, 0),
+      foam.dimensions("dimensions", DIMENSIONS.KINEMATIC_PRESSURE),
       foam.word("internalField", "uniform 0"),
       foam.subdict("boundaryField", [
         foam.subdict("inlet", [foam.word("type", "zeroGradient")]),
