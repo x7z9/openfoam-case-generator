@@ -71,11 +71,6 @@ const config: Config = {
         "112": "28rem",
         "128": "32rem",
       },
-      borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
-      },
       animation: {
         "fade-in": "fadeIn 0.2s ease-in-out",
         "slide-in": "slideIn 0.3s ease-out",
